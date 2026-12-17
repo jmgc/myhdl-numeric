@@ -349,3 +349,52 @@ def test_nested_generic_map():
     text = _verify(outer_bench, True)
     assert re.findall(r'(?m)^entity (outer(?:_\d+)?) is', text) == ["outer"]
     assert "WIDTH => WIDTH + 1" in text
+
+
+def dbg_acc(dout, dbg, din, clk, width):
+    total = Signal(modbv(0)[width + 1:])
+
+    @always(clk.posedge)
+    def logic():
+        total.next = total + din
+        dout.next = total[width:]
+        dbg.next = total
+
+    return logic
+
+
+def dbg_bench():
+    clk = Signal(bool(0))
+    d8 = Signal(intbv(0)[8:])
+    q8 = Signal(intbv(0)[8:])
+    g8 = Signal(intbv(0)[9:])
+    d4 = Signal(intbv(0)[4:])
+    q4 = Signal(intbv(0)[4:])
+    g4 = Signal(intbv(0)[5:])
+    u8 = dbg_acc(q8, g8, d8, clk, 8)
+    u4 = dbg_acc(q4, g4, d4, clk, 4)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(20):
+            d8.next = (i * 37) % 256
+            d4.next = i % 16
+            yield clk.negedge
+            print(int(q8), int(q4))
+        raise StopSimulation()
+
+    return u8, u4, clkgen, stimulus
+
+
+def test_unconnected_output_is_not_open():
+    # VHDL: an unconstrained port must have an actual (vcom-1036).
+    text = _verify(dbg_bench, True)
+    assert re.findall(r'(?m)^entity (dbg_acc(?:_\d+)?) is', text) == \
+        ["dbg_acc"]
+    assert not re.search(r'dbg => open\b', text)

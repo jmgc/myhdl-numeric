@@ -1565,6 +1565,8 @@ class _ToVHDLConvertor:
             _writeCompDecls(sfile, entity, lib)
             _writeUserCompDecls(sfile, compDecls)
             _writeSigDecls(sfile, entity.architecture)
+            for dummy, tipe in _openOutputSignals(entity):
+                sfile.write(f"    signal {dummy}: {tipe};\n")
             # Write the constans declarations.
             _writeConstants(sfile, entity.architecture, entity.generics)
 
@@ -2152,6 +2154,31 @@ def _writeSignalConversions(f, architecture):
             print("    %s" % assign.toStr(), file=f)
         print("    -- End signal conversions", file=f)
         print(file=f)
+
+
+def _openOutputSignals(entity):
+    """Signals for the unconnected outputs of unconstrained component ports.
+
+    VHDL needs an actual for an unconstrained port, so such an output is
+    connected to a signal of its width instead of 'open'. Returns
+    (name, type) of the signals to declare, and maps the ports to them.
+    """
+    result = []
+    for unit_name, component in entity.architecture.components.items():
+        child = component.entity
+        if not child.open_ports:
+            continue
+        for port_name in child.ports_list:
+            port = child.ports_dict[port_name]
+            if port.convert or \
+                    not isinstance(port.vhd_type, (vhd_vector, vhd_sfixed)) or \
+                    component.ports_signals_dict.get(port_name) != "open":
+                continue
+            dummy = make_correct_identifier(
+                "open_%s_%s" % (unit_name, port.name), 'sig')
+            component.ports_signals_dict[port_name] = dummy
+            result.append((dummy, port.vhd_type.toStr(True)))
+    return result
 
 
 def _writeCompUnits(f, entity):
