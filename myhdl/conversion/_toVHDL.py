@@ -57,9 +57,11 @@ from .._instance import _Instantiator
 from .._intbv import intbv
 from .._misc import downrange
 from .._modbv import modbv
-from ._widths import (_WidthGeneric, body_widths, generic_names, get_width,
+from ._widths import (_Width, _WidthGeneric, body_calls, body_widths,
+                      generic_names, get_calls, get_width, match_call,
                       names_of, owner_widths, port_sizes, reset_widths,
-                      resolve_port_tokens, set_width, use_widths, vhdl)
+                      resolve_port_tokens, set_calls, set_width, use_widths,
+                      vhdl)
 from .._resolverefs import _suffixer
 from .._simulator import now, _simulator
 from .._util import _isTupleOfInts, _isTupleOfFloats, _isTupleOfBitArray
@@ -860,6 +862,7 @@ class _GenerateHierarchy:
                 set_width(p_entity, sig, sizes)
         if not generics:
             return
+        set_calls(p_entity, body_calls(p_entity.func, values, generics))
         for name, sizes in body_widths(p_entity.func, values,
                                        generics).items():
             obj = values[name]
@@ -1942,14 +1945,41 @@ def _entityGenerics(entity, use_generics, p_entity=None, width_names=None):
     if p_entity is not None and width_names:
         used = names_of(owner_widths(p_entity))
         values = inspect.getargvalues(p_entity.frame).locals
+        for component in entity.architecture.components.values():
+            used |= names_of(list(
+                _componentGenericValues(entity, component).values()))
         for arg, name in width_names.items():
             if name in used:
-                generics.append(_WidthGeneric(name, int(values[arg])))
+                generics.append(_WidthGeneric(name, int(values[arg]), arg))
     names = {g.name for g in generics}
     generics += [c for c in _usedConstants(entity.architecture)
                  if c.name not in names]
     generics.sort(key=lambda x: x.name)
     return generics
+
+
+def _componentGenericValues(entity, component):
+    """The values of the width generics of a component instance of entity.
+
+    A value is an expression of entity's generics (WIDTH + 1) when the call
+    in entity's body that created the instance gives it as one, else the
+    number.
+    """
+    child = component.entity
+    values = {g.name: g.value for g in child.generics
+              if isinstance(g, _WidthGeneric)}
+    calls = get_calls(entity.instance)
+    if not values or not calls:
+        return values
+    frame_values = inspect.getargvalues(child.instance.frame).locals
+    bound = match_call(calls, child.instance.func, frame_values)
+    if bound is None:
+        return values
+    for g in child.generics:
+        if isinstance(g, _WidthGeneric) and \
+                isinstance(bound.get(g.arg), _Width):
+            values[g.name] = bound[g.arg]
+    return values
 
 
 def _usedConstants(architecture):
@@ -2038,7 +2068,7 @@ def _writeSigDecls(f, architecture):
             raise ToVHDLError(f"Invalid signal identifier {signal.name} in entity {architecture.entity.name}")
 
         if isinstance(signal.vhd_type, vhd_array):
-            print(f"    signal {signal.name}: {signal.vhd_type.toStr(False)};",
+            print(f"    signal {signal.name}: {signal.vhd_type.subtype()};",
                   file=f)
         elif signal.internal is not None and architecture.init_signals:
             if isinstance(signal.vhd_type, vhd_enum):
@@ -2138,11 +2168,15 @@ def _writeCompUnits(f, entity):
             if component.entity.generics:
                 f.write("        generic map (")
                 c = ''
+                width_values = _componentGenericValues(entity, component)
                 for g in component.entity.generics:
                     head = "%s => " % g.name
                     f.write(c + head)
-                    f.write(_constantValue(g, 21 + len(head),
-                                           component.entity.architecture))
+                    if g.name in width_values:
+                        f.write(vhdl(width_values[g.name]))
+                    else:
+                        f.write(_constantValue(g, 21 + len(head),
+                                               component.entity.architecture))
                     c = ",\n                     "
                 f.write("\n                     )\n")
             f.write("        port map (")
@@ -5088,9 +5122,24 @@ class vhd_sfixed(vhd_type):
 
 class vhd_array:
     def __init__(self, length, tipe):
-        self._name = "t_array_%s_%s" % (length, tipe)
+        # An element of symbolic width (generics) gives an array type with
+        # an open element, shared by every width (VHDL-2008); its signals
+        # give the element range (see subtype).
+        self.open_element = isinstance(tipe, (vhd_vector, vhd_sfixed)) and \
+            bool(names_of(tipe.size))
+        if self.open_element:
+            self._name = "t_array_%s_%s" % (length, tipe.toStr(False))
+        else:
+            self._name = "t_array_%s_%s" % (length, tipe)
         self.high = length - 1
         self.type = tipe
+
+    def subtype(self):
+        """The subtype of a signal of this type (element range if open)."""
+        if not self.open_element:
+            return self._name
+        element = self.type.toStr(True)
+        return "%s(open)%s" % (self._name, element[element.index("("):])
 
     def literal(self, values, prefixed=False):
         return [self.type.literal(value, prefixed) for value in values]
@@ -5098,7 +5147,7 @@ class vhd_array:
     def toStr(self, constr=True):
         if constr:
             t = self.type
-            if isinstance(t, vhd_enum):
+            if isinstance(t, vhd_enum) or self.open_element:
                 return "type %s is array(0 to %s) of %s" % \
                     (self._name, self.high, self.type.toStr(False))
             else:

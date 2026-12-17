@@ -265,3 +265,87 @@ def test_single_instance_symbolic():
     text = _verify(acc_single_bench, True)
     assert re.findall(r'(?m)^entity (acc(?:_\d+)?) is', text) == ["acc"]
     assert "WIDTH => 8" in text
+
+
+def arr(dout, din, clk, width):
+    regs = [Signal(intbv(0)[width:]) for _ in range(3)]
+
+    @always(clk.posedge)
+    def logic():
+        regs[0].next = din
+        for i in range(1, 3):
+            regs[i].next = regs[i - 1]
+        dout.next = regs[2]
+
+    return logic
+
+
+def arr_bench():
+    clk = Signal(bool(0))
+    d8 = Signal(intbv(0)[8:])
+    q8 = Signal(intbv(0)[8:])
+    d4 = Signal(intbv(0)[4:])
+    q4 = Signal(intbv(0)[4:])
+    u8 = arr(q8, d8, clk, 8)
+    u4 = arr(q4, d4, clk, 4)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(20):
+            d8.next = (i * 37) % 256
+            d4.next = i % 16
+            yield clk.negedge
+            print(int(q8), int(q4))
+        raise StopSimulation()
+
+    return u8, u4, clkgen, stimulus
+
+
+def test_array_open_element():
+    text = _verify(arr_bench, True)
+    assert re.findall(r'(?m)^entity (arr(?:_\d+)?) is', text) == ["arr"]
+    assert re.search(r'array\(0 to 2\) of unsigned;', text)
+
+
+def outer(dout, din, clk, width):
+    u = acc(dout, din, clk, width + 1)
+    return u
+
+
+def outer_bench():
+    clk = Signal(bool(0))
+    d9 = Signal(intbv(0)[9:])
+    q9 = Signal(intbv(0)[9:])
+    d5 = Signal(intbv(0)[5:])
+    q5 = Signal(intbv(0)[5:])
+    u8 = outer(q9, d9, clk, 8)
+    u4 = outer(q5, d5, clk, 4)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(20):
+            d9.next = (i * 37) % 512
+            d5.next = i % 32
+            yield clk.negedge
+            print(int(q9), int(q5))
+        raise StopSimulation()
+
+    return u8, u4, clkgen, stimulus
+
+
+def test_nested_generic_map():
+    text = _verify(outer_bench, True)
+    assert re.findall(r'(?m)^entity (outer(?:_\d+)?) is', text) == ["outer"]
+    assert "WIDTH => WIDTH + 1" in text

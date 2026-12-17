@@ -380,9 +380,10 @@ _current = None
 
 
 def reset_widths():
-    """Forget all registered widths (start of a conversion)."""
+    """Forget all registered widths and calls (start of a conversion)."""
     global _current
     _registry.clear()
+    _calls.clear()
     _current = None
 
 
@@ -426,9 +427,10 @@ def owner_widths(owner):
 class _WidthGeneric:
     """An integer argument of a block written as a VHDL generic."""
 
-    def __init__(self, name, value):
+    def __init__(self, name, value, arg=None):
         self.name = name
         self.value = value
+        self.arg = arg      # the python argument name
 
 
 # Port widths.
@@ -476,3 +478,91 @@ def resolve_port_tokens(text, port_names):
             return m.group(3)
         return name + {"W": "'length", "H": "'high", "L": "'low"}[m.group(2)]
     return _TOKEN.sub(sub, text)
+
+
+# Calls in a block body: the arguments a parent gives its sub-blocks.
+
+_UNKNOWN = object()
+_calls = {}
+
+
+def _eval_arg(node, values, generics):
+    """An argument of a call: symbolic int, the object it names, or unknown."""
+    v = symbolic(node, values, generics)
+    if v is not None:
+        return v
+    if isinstance(node, ast.Name) and node.id in values:
+        return values[node.id]
+    if isinstance(node, ast.Attribute):
+        base = _eval_arg(node.value, values, generics)
+        if base is not _UNKNOWN:
+            return getattr(base, node.attr, _UNKNOWN)
+    return _UNKNOWN
+
+
+def body_calls(func, values, generics):
+    """The calls of the body of func, with their arguments evaluated.
+
+    Each call is (args, kwargs). Integer arguments are symbolic (a _Width
+    when they use a generic), the others are the objects they name.
+    """
+    calls = []
+    for stmt in _function_body(func):
+        for node in ast.walk(stmt):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                break
+            if isinstance(node, ast.Call) and \
+                    not any(isinstance(a, ast.Starred) for a in node.args) and \
+                    all(kw.arg is not None for kw in node.keywords):
+                args = [_eval_arg(a, values, generics) for a in node.args]
+                kwargs = {kw.arg: _eval_arg(kw.value, values, generics)
+                          for kw in node.keywords}
+                calls.append((args, kwargs))
+    return calls
+
+
+def set_calls(owner, calls):
+    _calls[id(owner)] = (owner, calls)
+
+
+def get_calls(owner):
+    entry = _calls.get(id(owner))
+    return [] if entry is None or entry[0] is not owner else entry[1]
+
+
+def _same(a, b):
+    if _is_int(a) and _is_int(b):
+        return int(a) == int(b)
+    return a is b
+
+
+def match_call(calls, func, values):
+    """The arguments of the call in calls that created the block func.
+
+    values are the block's frame locals. A call matches when every argument
+    it gives is the object (or the integer value) the block received. When
+    several calls match, they must give the same expressions.
+    """
+    try:
+        signature = inspect.signature(func)
+    except (TypeError, ValueError):
+        return None
+    matches = []
+    for args, kwargs in calls:
+        try:
+            bound = signature.bind(*args, **kwargs).arguments
+        except TypeError:
+            continue
+        known = {k: v for k, v in bound.items() if v is not _UNKNOWN}
+        if not known or any(k not in values or not _same(v, values[k])
+                            for k, v in known.items()):
+            continue
+        matches.append(known)
+    if not matches:
+        return None
+    first = matches[0]
+    for m in matches[1:]:
+        if {k: vhdl(v) for k, v in m.items() if _is_int(v)} != \
+                {k: vhdl(v) for k, v in first.items() if _is_int(v)}:
+            return None
+    return first
