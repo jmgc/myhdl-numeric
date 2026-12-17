@@ -209,14 +209,36 @@ def symbolic(node, values, generics):
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
         a = symbolic(node.operand, values, generics)
         return None if a is None else -a
+    if isinstance(node, ast.Attribute) and node.attr in ('high', 'low'):
+        # sig.high, sig.low of a signal whose width is registered
+        sig = _resolve(node.value, values)
+        sizes = get_width(sig) if sig is not None else None
+        if sizes is not None:
+            if node.attr == 'high':
+                return sizes[0]
+            return sizes[1] if len(sizes) == 2 else 0
+        v = getattr(sig, node.attr, None) if sig is not None else None
+        return int(v) if _is_int(v) else None
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and \
-            node.func.id == 'len' and len(node.args) == 1 and \
-            isinstance(node.args[0], ast.Name) and \
-            node.args[0].id in values:
+            node.func.id == 'len' and len(node.args) == 1:
+        obj = _resolve(node.args[0], values)
+        sizes = get_width(obj) if obj is not None else None
+        if sizes is not None and len(sizes) == 1:
+            return sizes[0]
         try:
-            return len(values[node.args[0].id])
+            return len(obj) if obj is not None else None
         except TypeError:
             return None
+    return None
+
+
+def _resolve(node, values):
+    """The object a name or an attribute chain (a.b.c) refers to, or None."""
+    if isinstance(node, ast.Name):
+        return values.get(node.id)
+    if isinstance(node, ast.Attribute):
+        base = _resolve(node.value, values)
+        return None if base is None else getattr(base, node.attr, None)
     return None
 
 

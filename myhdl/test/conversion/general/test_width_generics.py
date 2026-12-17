@@ -402,21 +402,24 @@ def test_unconnected_output_is_not_open():
 
 
 class Cfg:
-    def __init__(self, width):
+    def __init__(self, width=16):
         self.div = Signal(uintba(0, width))
         self.en = Signal(False)
 
 
-def mgr(reset, clk, cfg, dout, width):
+def mgr(reset, clk, cfg, dout, msb, width):
     """spi_manager-like: interface ports, bitarray, local interface, reset."""
     reg = Signal(bitarray(0, width, 0))
     local = Cfg(width)
+    fixed = Cfg()       # default width: 16 for every instance
     count = Signal(uintba(0, width + 1))
 
     @always_seq(clk.posedge, reset=reset)
     def logic():
         v = uintba(reg.val)
-        assert (cfg.div & uintba(1, width)) == 0
+        assert (cfg.div & uintba(1, cfg.div.high)) == 0
+        msb.next = reg[width - 1]
+        fixed.div.next = cfg.div
         if cfg.en:
             local.div.next = cfg.div
             v[:] = local.div
@@ -434,8 +437,10 @@ def mgr_bench():
     c8 = Cfg(8)
     q16 = Signal(bitarray(0, 16, 0))
     q8 = Signal(bitarray(0, 8, 0))
-    u16 = mgr(reset, clk, c16, q16, 16)
-    u8 = mgr(reset, clk, c8, q8, 8)
+    m16 = Signal(bool(0))
+    m8 = Signal(bool(0))
+    u16 = mgr(reset, clk, c16, q16, m16, 16)
+    u8 = mgr(reset, clk, c8, q8, m8, 8)
 
     @instance
     def clkgen():
@@ -454,7 +459,7 @@ def mgr_bench():
             c16.div.next = (i * 74) % 65536
             c8.div.next = (i * 6) % 256
             yield clk.negedge
-            print("%s %s" % (q16, q8))
+            print("%s %s %d %d" % (q16, q8, m16, m8))
         raise StopSimulation()
 
     return u16, u8, clkgen, stimulus

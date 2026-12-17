@@ -2449,7 +2449,7 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 pre, suf = "to_real(", ")"
         elif isinstance(vhd, vhd_unsigned):
             if isinstance(ori, vhd_unsigned):
-                if vhd.size != ori.size:
+                if _sizeDiffers(vhd.size, ori.size):
                     if vhd.trunc or ori.trunc:
                         pre, suf = "resize(", ", %s)" % vhdl(vhd.size)
                     else:
@@ -2484,10 +2484,10 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 pre, suf = "c_i2u(", ", %s)" % vhdl(vhd.size)
         elif isinstance(vhd, vhd_signed):
             if isinstance(ori, vhd_signed):
-                if ori.size != vhd.size:
+                if _sizeDiffers(ori.size, vhd.size):
                     pre, suf = "c_s2s(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_unsigned):
-                if vhd.size != ori.size:
+                if _sizeDiffers(vhd.size, ori.size):
                     pre, suf = "c_u2s(", ", %s)" % vhdl(vhd.size)
                 else:
                     pre, suf = "signed(", ")"
@@ -2509,8 +2509,8 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 pre, suf = "c_i2s(", ", %s)" % vhdl(vhd.size)
         elif isinstance(vhd, vhd_sfixed):
             if isinstance(ori, vhd_sfixed):
-                if (vhd.size[0] != ori.size[0]) or \
-                        (vhd.size[1] != ori.size[1]):
+                if _sizeDiffers(vhd.size[0], ori.size[0]) or \
+                        _sizeDiffers(vhd.size[1], ori.size[1]):
                     if vhd.trunc or ori.trunc:
                         pre, suf = "t_f2f(", ", %s, %s)" % \
                                              (vhdl(vhd.size[0]), vhdl(vhd.size[1]))
@@ -4185,6 +4185,18 @@ class _ConvertTaskVisitor(_ConvertVisitor):
 
 
 # type inference
+
+
+def _sizeDiffers(a, b):
+    """Whether a cast is needed between sizes a and b.
+
+    With symbolic widths the cast also depends on the expressions: two
+    widths equal for one instance may differ for another, and the text of
+    both instances must be the same.
+    """
+    if int(a) != int(b):
+        return True
+    return bool(names_of(a, b)) and vhdl(a) != vhdl(b)
 
 
 def _symbolicLiteral(form, value, size, low, high):
