@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from myhdl import Signal, intbv, modbv, always, instance, delay, \
+from myhdl import Signal, intbv, modbv, sfixba, always, instance, delay, \
     StopSimulation, conversion, toVHDL
 from myhdl.conversion._verify import _simulators
 
@@ -85,3 +85,58 @@ def test_declared_width_is_symbolic():
 def test_two_widths_without_generics():
     text = _verify(acc_bench, False)
     assert len(re.findall(r'(?m)^entity (acc(?:_\d+)?) is', text)) == 2
+
+
+def fx(dout, din, clk, ibits, fbits):
+    acc = Signal(sfixba(0, ibits, -fbits))
+
+    @always(clk.posedge)
+    def logic():
+        if din < 0:
+            acc.next = 0
+        else:
+            acc.next = din
+        dout.next = acc
+
+    return logic
+
+
+def fx_bench():
+    clk = Signal(bool(0))
+    d1 = Signal(sfixba(0, 4, -8))
+    q1 = Signal(sfixba(0, 4, -8))
+    d2 = Signal(sfixba(0, 6, -10))
+    q2 = Signal(sfixba(0, 6, -10))
+    u1 = fx(q1, d1, clk, 4, 8)
+    u2 = fx(q2, d2, clk, 6, 10)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(20):
+            d1.next = sfixba((i - 10) * 0.75, 4, -8)
+            d2.next = sfixba((i - 10) * 1.25, 6, -10)
+            yield clk.negedge
+            print("%s %s" % (q1, q2))
+        raise StopSimulation()
+
+    return u1, u2, clkgen, stimulus
+
+
+def test_fixed_point_negative_bound():
+    text = _verify(fx_bench, True)
+    assert "FBITS: integer" in text and "IBITS: integer" in text
+    assert re.search(r'sfixed\(IBITS - 1 downto -FBITS\)', text)
+    assert "to_sfixed(0, IBITS - 1, -FBITS)" in text
+
+
+def test_zero_literal_is_symbolic():
+    text = _verify(acc_bench, True)
+    entity = text[text.index("architecture MyHDL of acc is"):]
+    entity = entity[:entity.index("end architecture")]
+    assert not re.search(r'"0{5,}"', entity)

@@ -2356,9 +2356,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             if isinstance(ori, vhd_unsigned):
                 if vhd.size != ori.size:
                     if vhd.trunc or ori.trunc:
-                        pre, suf = "resize(", ", %s)" % vhd.size
+                        pre, suf = "resize(", ", %s)" % vhdl(vhd.size)
                     else:
-                        pre, suf = "c_u2u(", ", %s)" % vhd.size
+                        pre, suf = "c_u2u(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_signed):
                 # note the order of resizing and casting here (otherwise bug!)
                 if vhd.size == ori.size:
@@ -2368,12 +2368,12 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                     # taking out the sign, which is the standard methodology
                     # in VHDL. Other option could be to use slices, but the
                     # results are equivalent, and this is more easy to read.
-                    pre, suf = "c_s2u(", ", %s)" % vhd.size
+                    pre, suf = "c_s2u(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_sfixed):
                 if vhd.trunc or ori.trunc:
-                    pre, suf = "t_f2u(", ", %s)" % vhd.size
+                    pre, suf = "t_f2u(", ", %s)" % vhdl(vhd.size)
                 else:
-                    pre, suf = "c_f2u(", ", %s)" % vhd.size
+                    pre, suf = "c_f2u(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_vector):
                 if vhd.size == ori.size:
                     pre, suf = "unsigned(", ")"
@@ -2382,25 +2382,25 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 else:
                     self.raiseError(node, _error.InconsistentType, f"Vector size mismatch {vhd.size} != {ori.size}")
             elif isinstance(ori, vhd_std_logic):
-                pre, suf = "c_l2u(", ", %s)" % vhd.size
+                pre, suf = "c_l2u(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_nat):
-                pre, suf = "c_n2u(", ", %s)" % vhd.size
+                pre, suf = "c_n2u(", ", %s)" % vhdl(vhd.size)
             else:
-                pre, suf = "c_i2u(", ", %s)" % vhd.size
+                pre, suf = "c_i2u(", ", %s)" % vhdl(vhd.size)
         elif isinstance(vhd, vhd_signed):
             if isinstance(ori, vhd_signed):
                 if ori.size != vhd.size:
-                    pre, suf = "c_s2s(", ", %s)" % vhd.size
+                    pre, suf = "c_s2s(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_unsigned):
                 if vhd.size != ori.size:
-                    pre, suf = "c_u2s(", ", %s)" % vhd.size
+                    pre, suf = "c_u2s(", ", %s)" % vhdl(vhd.size)
                 else:
                     pre, suf = "signed(", ")"
             elif isinstance(ori, vhd_sfixed):
                 if vhd.trunc or ori.trunc:
-                    pre, suf = "t_f2s(", ", %s)" % vhd.size
+                    pre, suf = "t_f2s(", ", %s)" % vhdl(vhd.size)
                 else:
-                    pre, suf = "c_f2s(", ", %s)" % vhd.size
+                    pre, suf = "c_f2s(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_vector):
                 if vhd.size == ori.size:
                     pre, suf = "signed(", ")"
@@ -2409,34 +2409,34 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 else:
                     self.raiseError(node, _error.InconsistentType, f"Vector size mismatch {vhd.size} != {ori.size}")
             elif isinstance(ori, vhd_std_logic):
-                pre, suf = "c_l2s(", ", %s)" % vhd.size
+                pre, suf = "c_l2s(", ", %s)" % vhdl(vhd.size)
             else:
-                pre, suf = "c_i2s(", ", %s)" % vhd.size
+                pre, suf = "c_i2s(", ", %s)" % vhdl(vhd.size)
         elif isinstance(vhd, vhd_sfixed):
             if isinstance(ori, vhd_sfixed):
                 if (vhd.size[0] != ori.size[0]) or \
                         (vhd.size[1] != ori.size[1]):
                     if vhd.trunc or ori.trunc:
                         pre, suf = "t_f2f(", ", %s, %s)" % \
-                                             (vhd.size[0], vhd.size[1])
+                                             (vhdl(vhd.size[0]), vhdl(vhd.size[1]))
                     else:
                         pre, suf = "c_f2f(", ", %s, %s, %s, %s)" % \
-                                             (vhd.size[0], vhd.size[1],
+                                             (vhdl(vhd.size[0]), vhdl(vhd.size[1]),
                                               vhd.overflow, vhd.rounding)
             elif isinstance(ori, vhd_unsigned):
                 if vhd.trunc or ori.trunc:
                     pre, suf = "t_u2f(", ", %s, %s)" % \
-                                         (vhd.size[0], vhd.size[1])
+                                         (vhdl(vhd.size[0]), vhdl(vhd.size[1]))
                 else:
                     pre, suf = "c_u2f(", ", %s, %s, %s, %s)" % \
-                                         (vhd.size[0], vhd.size[1], vhd.overflow, vhd.rounding)
+                                         (vhdl(vhd.size[0]), vhdl(vhd.size[1]), vhd.overflow, vhd.rounding)
             elif isinstance(ori, vhd_signed):
                 if vhd.trunc or ori.trunc:
-                    pre, suf = "t_s2f(", ", %s, %s)" % (vhd.size[0],
-                                                        vhd.size[1])
+                    pre, suf = "t_s2f(", ", %s, %s)" % (vhdl(vhd.size[0]),
+                                                        vhdl(vhd.size[1]))
                 else:
                     pre, suf = "c_s2f(", ", %s, %s, %s, %s)" % \
-                                         (vhd.size[0], vhd.size[1], vhd.overflow, vhd.rounding)
+                                         (vhdl(vhd.size[0]), vhdl(vhd.size[1]), vhd.overflow, vhd.rounding)
             elif isinstance(ori, vhd_vector):
                 if vhd.size[0] + 1 == ori.size and vhd.size[1] == 0:
                     pre, suf = "sfixed(", ")"
@@ -2444,32 +2444,32 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                     self.raiseError(node, _error.InconsistentType,
                                     f"Vector size mismatch {vhd.size[0] + 1} != {ori.size} or {vhd.size[1]} != 0")
             elif isinstance(ori, vhd_std_logic):
-                pre, suf = "c_l2f(", ", %s, %s)" % (vhd.size[0],
-                                                    vhd.size[1])
+                pre, suf = "c_l2f(", ", %s, %s)" % (vhdl(vhd.size[0]),
+                                                    vhdl(vhd.size[1]))
             elif isinstance(ori, vhd_string):
                 pre, suf = "c_str2f(", ", %s, %s)" % \
-                                       (vhd.size[0], vhd.size[1])
+                                       (vhdl(vhd.size[0]), vhdl(vhd.size[1]))
             elif isinstance(ori, vhd_real):
-                pre, suf = "to_sfixed(", ", %s, %s)" % (vhd.size[0],
-                                                        vhd.size[1])
+                pre, suf = "to_sfixed(", ", %s, %s)" % (vhdl(vhd.size[0]),
+                                                        vhdl(vhd.size[1]))
             else:
                 if vhd.trunc or ori.trunc:
-                    pre, suf = "t_i2f(", ", %s, %s)" % (vhd.size[0],
-                                                        vhd.size[1])
+                    pre, suf = "t_i2f(", ", %s, %s)" % (vhdl(vhd.size[0]),
+                                                        vhdl(vhd.size[1]))
                 else:
                     pre, suf = "c_i2f(", ", %s, %s, %s, %s)" % \
-                                         (vhd.size[0], vhd.size[1], vhd.overflow, vhd.rounding)
+                                         (vhdl(vhd.size[0]), vhdl(vhd.size[1]), vhd.overflow, vhd.rounding)
         elif isinstance(vhd, vhd_vector):
             if isinstance(ori, vhd_unsigned):
                 if vhd.size > ori.size:
-                    pre, suf = "std_logic_vector(resize(", ", %s))" % vhd.size
+                    pre, suf = "std_logic_vector(resize(", ", %s))" % vhdl(vhd.size)
                 elif vhd.size == ori.size:
                     pre, suf = "std_logic_vector(", ")"
                 else:
                     self.raiseError(node, _error.InconsistentType, f"Vector size mismatch {vhd.size} < {ori.size}")
             elif isinstance(ori, vhd_signed):
                 if vhd.size > ori.size:
-                    pre, suf = "std_logic_vector(resize(", ", %s))" % vhd.size
+                    pre, suf = "std_logic_vector(resize(", ", %s))" % vhdl(vhd.size)
                 elif vhd.size == ori.size:
                     pre, suf = "std_logic_vector(", ")"
                 else:
@@ -2488,9 +2488,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                     self.raiseError(node, _error.InconsistentType, "Vector size mismatch, should be 1")
                 pre, suf = "(others => ", ")"
             elif isinstance(ori, vhd_nat):
-                pre, suf = "std_logic_vector(c_n2u(", ", %s))" % vhd.size
+                pre, suf = "std_logic_vector(c_n2u(", ", %s))" % vhdl(vhd.size)
             elif isinstance(ori, vhd_int):
-                pre, suf = "std_logic_vector(c_i2s(", ", %s))" % vhd.size
+                pre, suf = "std_logic_vector(c_i2s(", ", %s))" % vhdl(vhd.size)
             elif isinstance(ori, vhd_real):
                 vhdOri = node.vhdOri
                 if isinstance(vhdOri, vhd_sfixed):
@@ -4081,6 +4081,42 @@ class _ConvertTaskVisitor(_ConvertVisitor):
 # type inference
 
 
+def _symbolicLiteral(form, value, size, low, high):
+    """A literal of symbolic width: form % (value, width), or None.
+
+    None when the width has no expression (the bit string is written, as
+    without generics) or the value does not fit the integer argument of the
+    conversion function (low <= value < high).
+    """
+    if not names_of(size):
+        return None
+    try:
+        v = int(value)
+    except (TypeError, ValueError):
+        return None
+    if not (low <= v < high):
+        return None
+    return form % (v, vhdl(size))
+
+
+def _symbolicFixedLiteral(value, size):
+    """to_sfixed(value, high, low) for symbolic bounds, or None."""
+    if not names_of(size):
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    if v.is_integer() and abs(v) < (1 << 31):
+        text = "%d" % int(v)
+    else:
+        text = repr(v)
+        if "e" in text and "." not in text.split("e")[0]:
+            mantissa, exponent = text.split("e")
+            text = "%s.0e%s" % (mantissa, exponent)
+    return "to_sfixed(%s, %s, %s)" % (text, vhdl(size[0]), vhdl(size[1]))
+
+
 class vhd_type:
     def __init__(self, size=0):
         self._name = ''
@@ -4434,6 +4470,10 @@ class vhd_vector(vhd_type):
     def literal(self, value, prefixed=False):
         if value is None:
             return "(others => 'Z')"
+        symbolic = _symbolicLiteral("std_logic_vector(to_unsigned(%s, %s))",
+                                    value, self.size, 0, 1 << 31)
+        if symbolic is not None:
+            return symbolic
         else:
             if isinstance(value, int):
                 value = bitarray(value, self.size, 0)
@@ -4530,6 +4570,10 @@ class vhd_unsigned(vhd_vector):
     def literal(self, value, prefixed=True):
         if value is None:
             return "(others => 'Z')"
+        symbolic = _symbolicLiteral("to_unsigned(%s, %s)", value, self.size,
+                                    0, 1 << 31)
+        if symbolic is not None:
+            return symbolic
         elif prefixed:
             return 'unsigned\'("%s")' % bin(value, self.size)
         else:
@@ -4651,6 +4695,10 @@ class vhd_signed(vhd_vector):
     def literal(self, value, prefixed=True):
         if value is None:
             return "(others => 'Z')"
+        symbolic = _symbolicLiteral("to_signed(%s, %s)", value, self.size,
+                                    -(1 << 31), 1 << 31)
+        if symbolic is not None:
+            return symbolic
         elif prefixed:
             return 'signed\'("%s")' % bin(value, self.size)
         else:
@@ -4774,6 +4822,9 @@ class vhd_sfixed(vhd_type):
     def literal(self, value, prefixed=True):
         if value is None:
             return "(others => 'Z')"
+        symbolic = _symbolicFixedLiteral(value, self.size)
+        if symbolic is not None:
+            return symbolic
         elif prefixed:
             return 'c_str2f("%s", %s, %s)' % \
                 (bin(sfixba(value, self.size[0] + 1,
