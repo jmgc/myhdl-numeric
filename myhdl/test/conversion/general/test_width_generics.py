@@ -420,6 +420,8 @@ def mgr(reset, clk, cfg, dout, msb, width):
         assert (cfg.div & uintba(1, cfg.div.high)) == 0
         msb.next = reg[width - 1]
         fixed.div.next = cfg.div
+        if cfg.div[cfg.div.high - 1]:
+            msb.next = v[v.high - 1]
         if cfg.en:
             local.div.next = cfg.div
             v[:] = local.div

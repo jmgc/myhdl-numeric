@@ -212,12 +212,12 @@ def symbolic(node, values, generics):
     if isinstance(node, ast.Attribute) and node.attr in ('high', 'low'):
         # sig.high, sig.low of a signal whose width is registered
         sig = _resolve(node.value, values)
-        sizes = get_width(sig) if sig is not None else None
-        if sizes is not None:
-            if node.attr == 'high':
-                return sizes[0]
-            return sizes[1] if len(sizes) == 2 else 0
-        v = getattr(sig, node.attr, None) if sig is not None else None
+        if sig is None:
+            return None
+        w = attr_width(sig, node.attr)
+        if w is not None:
+            return w
+        v = getattr(sig, node.attr, None)
         return int(v) if _is_int(v) else None
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and \
             node.func.id == 'len' and len(node.args) == 1:
@@ -230,6 +230,30 @@ def symbolic(node, values, generics):
         except TypeError:
             return None
     return None
+
+
+def attr_width(obj, attr):
+    """obj.high or obj.low from the registered width of obj, or None.
+
+    Only when the registered size has the same value as the attribute, so a
+    bit array whose low bound is not 0 keeps its plain value.
+    """
+    sizes = get_width(obj)
+    if not sizes:
+        return None
+    if attr == 'high':
+        w = sizes[0]
+    elif attr == 'low':
+        w = sizes[1] if len(sizes) == 2 else 0
+    else:
+        return None
+    try:
+        value = getattr(obj, attr)
+    except AttributeError:
+        return None
+    if not _is_int(value) or int(value) != int(w):
+        return None
+    return w
 
 
 def _resolve(node, values):

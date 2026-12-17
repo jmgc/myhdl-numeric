@@ -29,6 +29,7 @@ import ast
 import inspect
 import math
 import os
+import re
 import string
 import sys
 import warnings
@@ -57,7 +58,7 @@ from .._instance import _Instantiator
 from .._intbv import intbv
 from .._misc import downrange
 from .._modbv import modbv
-from ._widths import (_Width, _WidthGeneric, body_calls,
+from ._widths import (_Width, _WidthGeneric, attr_width, body_calls,
                       body_interface_widths, body_widths,
                       generic_names, get_calls, get_width, match_call,
                       names_of, owner_widths, port_sizes, reset_widths,
@@ -2822,10 +2823,18 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             if node.attr in numeric_attributes_dict:
                 pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
                 self.write(pre)
-                if node.obj < 0:
-                    self.write("(%s)" % node.obj)
+                value = attr_width(obj, node.attr)
+                if value is None:
+                    value = node.obj
+                if names_of(value):
+                    expr = vhdl(value)
+                    if re.fullmatch(r"[\w']+", expr) is None:
+                        expr = "(%s)" % expr
+                    self.write(expr)
+                elif value < 0:
+                    self.write("(%s)" % value)
                 else:
-                    self.write("%s" % node.obj)
+                    self.write("%s" % value)
                 self.write(suf)
         if isinstance(obj, EnumType):
             assert hasattr(obj, node.attr)
