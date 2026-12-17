@@ -429,3 +429,50 @@ class _WidthGeneric:
     def __init__(self, name, value):
         self.name = name
         self.value = value
+
+
+# Port widths.
+#
+# The ports of a sub-entity with generics are unconstrained; inside the
+# entity their widths are written with attributes of the port (din'length).
+# The port's VHDL name is known only when the entity is written, so the
+# expression holds a token that resolve_port_tokens replaces.
+
+import re as _re
+
+PORT = "'port"   # pseudo generic name: marks a size that depends on a port
+_TOKEN = _re.compile("\x00P(\\d+):([WHL]):(-?\\d+)\x00")
+
+
+def _token(sig, kind, value):
+    return "\x00P%d:%s:%d\x00" % (id(sig), kind, value)
+
+
+def port_sizes(sig):
+    """Sizes of a port signal written with its attributes, or None."""
+    val = getattr(sig, '_val', None)
+    high = getattr(val, 'high', None)
+    low = getattr(val, 'low', None)
+    if val is None or isinstance(val, bool):
+        return None
+    if type(val).__name__ == 'sfixba':
+        return (_Width(high, "%s + 1" % _token(sig, 'H', high - 1),
+                       {PORT}, _ADD),
+                _Width(low, _token(sig, 'L', low), {PORT}))
+    try:
+        n = len(val)
+    except TypeError:
+        return None
+    if n <= 0:
+        return None
+    return (_Width(n, _token(sig, 'W', n), {PORT}),)
+
+
+def resolve_port_tokens(text, port_names):
+    """Replace the port tokens: id(signal) -> port name; else the number."""
+    def sub(m):
+        name = port_names.get(int(m.group(1)))
+        if name is None:
+            return m.group(3)
+        return name + {"W": "'length", "H": "'high", "L": "'low"}[m.group(2)]
+    return _TOKEN.sub(sub, text)

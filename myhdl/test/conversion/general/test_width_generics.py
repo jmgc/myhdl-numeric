@@ -67,7 +67,6 @@ def _verify(bench, use_generics):
     return _vhdl(bench.__name__)
 
 
-@pytest.mark.xfail(strict=True, reason="ports: task 6")
 def test_two_widths_one_entity():
     text = _verify(acc_bench, True)
     assert re.findall(r'(?m)^entity (acc(?:_\d+)?) is', text) == ["acc"]
@@ -183,3 +182,86 @@ def mix_bench():
 def test_variable_width_is_symbolic():
     text = _verify(mix_bench, True)
     assert re.search(r'variable tmp: unsigned\(WIDTH - 1 downto 0\)', text)
+
+
+def test_ports_unconstrained():
+    text = _verify(acc_bench, True)
+    entity = text[text.index("entity acc is"):text.index("end entity acc;")]
+    assert re.search(r'din: in unsigned;', entity)
+    assert re.search(r'dout: out unsigned\b(?! *:=)', entity)
+
+
+def width_of(width):
+    return width + 1
+
+
+def helper(dout, din, clk, width):
+    total = Signal(modbv(0)[width_of(width):])   # width from a helper: not read
+
+    @always(clk.posedge)
+    def logic():
+        total.next = total + din
+        dout.next = total[width:]
+
+    return logic
+
+
+def helper_bench():
+    clk = Signal(bool(0))
+    d8 = Signal(intbv(0)[8:])
+    q8 = Signal(intbv(0)[8:])
+    d4 = Signal(intbv(0)[4:])
+    q4 = Signal(intbv(0)[4:])
+    u8 = helper(q8, d8, clk, 8)
+    u4 = helper(q4, d4, clk, 4)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(20):
+            d8.next = (i * 37) % 256
+            d4.next = i % 16
+            yield clk.negedge
+            print(int(q8), int(q4))
+        raise StopSimulation()
+
+    return u8, u4, clkgen, stimulus
+
+
+def test_helper_width_stays_fixed():
+    text = _verify(helper_bench, True)
+    assert len(re.findall(r'(?m)^entity (helper(?:_\d+)?) is', text)) == 2
+
+
+def acc_single_bench():
+    clk = Signal(bool(0))
+    d8 = Signal(intbv(0)[8:])
+    q8 = Signal(intbv(0)[8:])
+    u8 = acc(q8, d8, clk, 8)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(20):
+            d8.next = (i * 37) % 256
+            yield clk.negedge
+            print(int(q8))
+        raise StopSimulation()
+
+    return u8, clkgen, stimulus
+
+
+def test_single_instance_symbolic():
+    text = _verify(acc_single_bench, True)
+    assert re.findall(r'(?m)^entity (acc(?:_\d+)?) is', text) == ["acc"]
+    assert "WIDTH => 8" in text

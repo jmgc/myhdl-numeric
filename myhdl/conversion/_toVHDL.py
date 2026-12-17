@@ -58,8 +58,8 @@ from .._intbv import intbv
 from .._misc import downrange
 from .._modbv import modbv
 from ._widths import (_WidthGeneric, body_widths, generic_names, get_width,
-                      names_of, owner_widths, reset_widths, set_width,
-                      use_widths, vhdl)
+                      names_of, owner_widths, port_sizes, reset_widths,
+                      resolve_port_tokens, set_width, use_widths, vhdl)
 from .._resolverefs import _suffixer
 from .._simulator import now, _simulator
 from .._util import _isTupleOfInts, _isTupleOfFloats, _isTupleOfBitArray
@@ -225,6 +225,18 @@ def make_correct_identifier(name: str, suffix: str) -> str:
     if not check_correct_identifier(new_name):
         new_name = new_name + '_' + suffix
     return new_name
+
+
+def _portSignals(objs, depth=2):
+    """The signals in objs and in their attributes (interfaces)."""
+    result = []
+    for obj in objs:
+        if isinstance(obj, _Signal):
+            result.append(obj)
+        elif depth > 0 and hasattr(obj, '__dict__') and \
+                not isinstance(obj, type) and not callable(obj):
+            result += _portSignals(vars(obj).values(), depth - 1)
+    return result
 
 
 class _GenerateHierarchy:
@@ -841,6 +853,11 @@ class _GenerateHierarchy:
         taken = [n for n in values if n not in info.args]
         generics = generic_names(info.args, values, taken)
         self.width_generics[id(p_entity)] = generics
+        # The ports are unconstrained: their widths are their attributes.
+        for sig in _portSignals([values[n] for n in info.args]):
+            sizes = port_sizes(sig)
+            if sizes is not None:
+                set_width(p_entity, sig, sizes)
         if not generics:
             return
         for name, sizes in body_widths(p_entity.func, values,
@@ -1179,6 +1196,8 @@ class vhd_entity:
         self.signature = None
         self.vhdl_name = name
         self.generics = []
+        # Sub-entities with use_generics have unconstrained ports.
+        self.open_ports = False
         self.ports_list = ports_list
         self.ports_dict = ports_dict
         self.instance = instance
@@ -1536,6 +1555,7 @@ class _ToVHDLConvertor:
             entity.generics = _entityGenerics(
                 entity, self.use_generics, p_entity,
                 hierarchy.width_generics.get(id(p_entity), {}))
+            entity.open_ports = self.use_generics and entity.level > 1
 
             _writeEntityHeader(sfile, entity, doc, _ENTITY_NAME)
             _writeFuncDecls(sfile)
@@ -1557,7 +1577,10 @@ class _ToVHDLConvertor:
 
             sfile.write("\n")
 
-            text = sfile.getvalue()
+            text = resolve_port_tokens(
+                sfile.getvalue(),
+                {id(p.signal): p.name for p in entity.ports_dict.values()
+                 if getattr(p, 'signal', None) is not None})
             key = (signature.name, text)
             if key in text_names:
                 entity.vhdl_name = text_names[key]
@@ -1806,7 +1829,7 @@ def _writeEntityHeader(f, entity, doc, entity_name):
             p.init_signals = entity.init_signals
             f.write("%s" % c)
             c = ';'
-            _writePort(f, p, entity=True)
+            _writePort(f, p, entity=True, open_port=entity.open_ports)
         f.write("\n    );\n")
     print(f"end entity {entity_name};", file=f)
     print(doc, file=f)
@@ -1815,13 +1838,19 @@ def _writeEntityHeader(f, entity, doc, entity_name):
     print(file=f)
 
 
-def _writePort(f, port, entity=True):
+def _writePort(f, port, entity=True, open_port=False):
     # change name to convert to std_logic, or
     # make sure signal name is equal to its port name
     if isinstance(port.vhd_type, (vhd_array, vhd_enum)):
         port_type = port.vhd_type.toStr(False)
     else:
         port_type = port.vhd_type.toStr(True)
+    # An unconstrained port (sub-entity with generics) has no default value:
+    # VHDL cannot give one without the index range.
+    open_port = open_port and not port.convert and \
+        isinstance(port.vhd_type, (vhd_vector, vhd_sfixed))
+    if open_port:
+        port_type = port.vhd_type.toStr(False)
 
     if port.convert:
         if isinstance(port.vhd_type, (vhd_array, vhd_enum)):
@@ -1837,7 +1866,7 @@ def _writePort(f, port, entity=True):
             port_type = "std_logic_vector(%d downto 0)" % (len(port.vhd_type) - 1)
 
     if port.direction == "in" or port.internal is None or (not port.init_signals) or isinstance(port.vhd_type,
-                                                                                                vhd_array):
+                                                                                                vhd_array) or open_port:
         f.write("\n        %s: %s %s" % (port.name,
                                          port.direction,
                                          port_type))
@@ -2057,7 +2086,7 @@ def _writeCompDecls(f, entity, lib):
             p.init_signals = entity.init_signals
             f.write(f"{c}")
             c = ';'
-            _writePort(f, p, False)
+            _writePort(f, p, False, open_port=component.entity.open_ports)
         f.write("\n        );\n")
         f.write("    end component;\n\n")
         f.write(f"    for all : {entity_name}\n"
