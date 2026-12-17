@@ -164,3 +164,188 @@ def width_max(a, b):
 def width_min(a, b):
     """min(a, b), written as minimum(a, b) when a width is symbolic."""
     return _extreme(a, b, min, "minimum")
+
+
+# Reading widths from the source of a block
+
+import ast
+import inspect
+
+_BINOPS = {ast.Add: lambda a, b: a + b,
+           ast.Sub: lambda a, b: a - b,
+           ast.Mult: lambda a, b: a * b,
+           ast.FloorDiv: lambda a, b: int(a) // int(b)}
+
+
+def symbolic(node, values, generics):
+    """Evaluate an integer expression of the source, keeping generic names.
+
+    A name in generics (python name -> generic name) becomes a _Width with
+    the value from values; any other integer name becomes its value. Only
+    numbers, names, + - * //, unary - and len(name) are read: anything else
+    gives None.
+    """
+    if isinstance(node, ast.Constant):
+        v = node.value
+        return v if _is_int(v) else None
+    if isinstance(node, ast.Name):
+        if node.id not in values:
+            return None
+        v = values[node.id]
+        if not _is_int(v):
+            return None
+        if node.id in generics:
+            name = generics[node.id]
+            return _Width(int(v), name, {name})
+        return int(v)
+    if isinstance(node, ast.BinOp) and type(node.op) in _BINOPS:
+        a = symbolic(node.left, values, generics)
+        b = symbolic(node.right, values, generics)
+        if a is None or b is None:
+            return None
+        return _BINOPS[type(node.op)](a, b)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        a = symbolic(node.operand, values, generics)
+        return None if a is None else -a
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and \
+            node.func.id == 'len' and len(node.args) == 1 and \
+            isinstance(node.args[0], ast.Name) and \
+            node.args[0].id in values:
+        try:
+            return len(values[node.args[0].id])
+        except TypeError:
+            return None
+    return None
+
+
+def _call_name(node):
+    """The name of the called function: Name or attribute (myhdl.uintba)."""
+    if isinstance(node, ast.Call):
+        f = node.func
+        if isinstance(f, ast.Name):
+            return f.id
+        if isinstance(f, ast.Attribute):
+            return f.attr
+    return None
+
+
+def _arg(call, index, keyword):
+    if len(call.args) > index:
+        return call.args[index]
+    for kw in call.keywords:
+        if kw.arg == keyword:
+            return kw.value
+    return None
+
+
+def _value_sizes(node, values, generics):
+    """The symbolic sizes of a value constructor, or None.
+
+    intbv(v)[hi:lo] and modbv(...)[hi:lo] -> (hi - lo,);
+    uintba(v, high[, low]) and sintba(...) -> (high - low,);
+    sfixba(v, high, low) -> (high, low).
+    """
+    if isinstance(node, ast.Subscript) and \
+            _call_name(node.value) in ('intbv', 'modbv') and \
+            isinstance(node.slice, ast.Slice) and node.slice.step is None:
+        # intbv(v)[hi:lo]: the first index is the high one
+        if node.slice.lower is None:
+            return None
+        hi = symbolic(node.slice.lower, values, generics)
+        lo = 0 if node.slice.upper is None else \
+            symbolic(node.slice.upper, values, generics)
+        if hi is None or lo is None:
+            return None
+        return (hi - lo,)
+    name = _call_name(node)
+    if name in ('uintba', 'sintba', 'sfixba'):
+        hi_node = _arg(node, 1, 'high')
+        lo_node = _arg(node, 2, 'low')
+        if hi_node is None:
+            return None
+        hi = symbolic(hi_node, values, generics)
+        lo = 0 if lo_node is None else symbolic(lo_node, values, generics)
+        if hi is None or lo is None:
+            return None
+        if name == 'sfixba':
+            if lo_node is None:
+                return None
+            return (hi, lo)
+        return (hi - lo,)
+    return None
+
+
+def _signal_sizes(node, values, generics):
+    """Sizes of Signal(<value constructor>), or None."""
+    if _call_name(node) == 'Signal' and node.args:
+        return _value_sizes(node.args[0], values, generics)
+    return None
+
+
+def _real_sizes(obj, sizes):
+    """The sizes of a real signal, in the form of sizes."""
+    if len(sizes) == 2:
+        return (getattr(obj, 'high', None), getattr(obj, 'low', None))
+    try:
+        return (len(obj),)
+    except TypeError:
+        return None
+
+
+def _function_body(func):
+    from myhdl._util import _makeAST
+    try:
+        tree = _makeAST(func)
+    except (OSError, TypeError, SyntaxError):
+        return []
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            return node.body
+    return []
+
+
+def body_widths(func, values, generics):
+    """The widths of the signals a block body declares, as expressions.
+
+    For each top-level 'name = Signal(<ctor>)' or
+    'name = [Signal(<ctor>) for ...]' of the body of func, the symbolic
+    size tuple, kept only when it uses a generic and gives the size of the
+    real signal values[name].
+    """
+    result = {}
+    for stmt in _function_body(func):
+        if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and
+                isinstance(stmt.targets[0], ast.Name)):
+            continue
+        name = stmt.targets[0].id
+        value = stmt.value
+        if isinstance(value, ast.ListComp):
+            sizes = _signal_sizes(value.elt, values, generics)
+            objs = values.get(name)
+            if sizes is None or not isinstance(objs, list) or not objs:
+                continue
+        else:
+            sizes = _signal_sizes(value, values, generics)
+            if sizes is None or name not in values:
+                continue
+            objs = [values[name]]
+        if not names_of(sizes):
+            continue
+        if all(_real_sizes(o, sizes) == tuple(int(s) for s in sizes)
+               for o in objs):
+            result[name] = sizes
+    return result
+
+
+def generic_names(argnames, values, taken):
+    """Generic names of the integer arguments: upper case, '_G' if taken."""
+    taken = {t.upper() for t in taken}
+    result = {}
+    for n in argnames:
+        v = values.get(n)
+        if _is_int(v):
+            g = n.upper()
+            if g in taken:
+                g += '_G'
+            result[n] = g
+    return result
