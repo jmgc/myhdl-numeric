@@ -264,6 +264,7 @@ class _GenerateHierarchy:
         p_offsprings_dict = {}
         p_v_entity_dict = {}
         entity_list = self._flatten(h.hierarchy[:])
+        self.std_logic_ports = stdLogicPorts
         self.userCodeMap = h.userCodeMap
         absnames = h.names
 
@@ -858,7 +859,13 @@ class _GenerateHierarchy:
         generics = generic_names(info.args, values, taken)
         self.width_generics[id(p_entity)] = generics
         # The ports are unconstrained: their widths are their attributes.
+        # Ports converted to std_logic_vector (std_logic_ports) keep their
+        # index range, and so their widths.
+        converted = (intbv, bitarray, uintba, sintba, sfixba) \
+            if getattr(self, 'std_logic_ports', False) else ()
         for sig in _portSignals([values[n] for n in info.args]):
+            if getattr(sig, '_type', None) in converted:
+                continue
             sizes = port_sizes(sig)
             if sizes is not None:
                 set_width(p_entity, sig, sizes)

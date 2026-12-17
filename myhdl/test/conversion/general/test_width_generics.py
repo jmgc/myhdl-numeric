@@ -401,6 +401,18 @@ def test_unconnected_output_is_not_open():
     assert not re.search(r'dbg => open\b', text)
 
 
+def test_std_logic_ports_keep_fixed_widths():
+    # Converted (_num) ports are std_logic_vector(N - 1 downto 0): their
+    # widths and default values stay numbers.
+    old = toVHDL.std_logic_ports
+    try:
+        toVHDL.std_logic_ports = True
+        text = _verify(acc_bench, True)
+    finally:
+        toVHDL.std_logic_ports = old
+    assert "_num'length" not in text
+
+
 class Cfg:
     def __init__(self, width=16):
         self.div = Signal(uintba(0, width))
