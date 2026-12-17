@@ -130,7 +130,7 @@ class _EntitySignature:
     @staticmethod
     def fromEntityFrame(entity, frame):
         frame_info = inspect.getframeinfo(frame)
-        entity_name = frame_info.function
+        entity_name = make_correct_identifier(frame_info.function, 'ent')
         # Giving names to port to port signals
         values = inspect.getargvalues(frame)
         return _EntitySignature(entity_name, frame_info.filename, frame_info.positions,
@@ -152,24 +152,33 @@ class _EntitySignature:
 
 
 class _CheckCorrectIdentifier:
+    # VHDL-2008 reserved words (IEEE 1076-2008, 15.10), plus "elseif",
+    # "input" and "output", which the list already had.
     _reserved_words = ["abs", "access", "after", "alias", "all",
                        "and", "architecture", "array", "assert",
+                       "assume", "assume_guarantee",
                        "attribute", "begin", "block", "body", "buffer",
                        "bus", "case", "component", "configuration",
-                       "constant", "disconnect", "downto", "else",
-                       "elseif", "end", "entity", "exit", "file", "for",
+                       "constant", "context", "cover", "default",
+                       "disconnect", "downto", "else",
+                       "elseif", "elsif", "end", "entity", "exit",
+                       "fairness", "file", "for", "force",
                        "function", "generate", "generic", "group",
                        "guarded", "if", "impure", "in", "inertial",
                        "inout", "input", "is", "label", "library", "linkage",
                        "literal", "loop", "map", "mod", "nand", "new",
                        "next", "nor", "not", "null", "of", "on", "open",
-                       "or", "others", "out", "output", "package", "port",
-                       "postponed", "procedure", "process", "pure",
-                       "range", "record", "register", "reject", "rem",
-                       "report", "return", "rol", "ror", "select",
+                       "or", "others", "out", "output", "package",
+                       "parameter", "port",
+                       "postponed", "procedure", "process", "property",
+                       "protected", "pure",
+                       "range", "record", "register", "reject", "release",
+                       "rem", "report", "restrict", "restrict_guarantee",
+                       "return", "rol", "ror", "select", "sequence",
                        "severity", "signal", "shared", "sla", "sll", "sra",
-                       "srl", "subtype", "then", "to", "transport", "type",
-                       "unaffected", "units", "until", "use", "variable",
+                       "srl", "strong", "subtype", "then", "to", "transport",
+                       "type", "unaffected", "units", "until", "use",
+                       "variable", "vmode", "vprop", "vunit",
                        "wait", "when", "while", "with", "xnor", "xor"]
 
     def __call__(self, name: str):
@@ -190,6 +199,29 @@ class _CheckCorrectIdentifier:
 
 
 check_correct_identifier = _CheckCorrectIdentifier()
+
+
+def make_correct_identifier(name: str, suffix: str) -> str:
+    """Return name as a legal VHDL basic identifier.
+
+    Legal names are returned unchanged. Otherwise '-' becomes '_',
+    repeated '_' are collapsed, leading and trailing '_' are removed, and
+    suffix is added when the result is empty, starts with a digit or is a
+    reserved word (e.g. '_mfunc' -> 'mfunc', 'ACCESS' -> 'ACCESS_PROC').
+    """
+    if check_correct_identifier(name):
+        return name
+    new_name = name.replace('-', '_')
+    while '__' in new_name:
+        new_name = new_name.replace('__', '_')
+    new_name = new_name.strip('_')
+    if not new_name:
+        return suffix
+    if new_name[0] in string.digits:
+        new_name = suffix + '_' + new_name
+    if not check_correct_identifier(new_name):
+        new_name = new_name + '_' + suffix
+    return new_name
 
 
 class _GenerateHierarchy:
@@ -288,12 +320,16 @@ class _GenerateHierarchy:
             # duplicated generators are deleted. It has to be done between
             # generating the signals and analyzing the top function to avoid
             # problems with interfaces.
-            p_entity_obj_set = set(p_entity_obj)
-            p_entity_obj = list(p_entity_obj_set - objects_set)
+            # Keep the original order (a set difference would order them by
+            # object id, which changes the generated names from run to run).
+            p_entity_obj = [obj for obj in dict.fromkeys(p_entity_obj)
+                            if obj not in objects_set]
             objects_set.update(p_entity_obj)
             p_entity.obj = p_entity_obj
 
             self._check_generators(p_entity_obj)
+            # Number the generated labels per entity.
+            _Label.reset()
             gen_list = _analyzeGens(p_entity_obj, absnames)
 
             self._analyzeEnums(gen_list)
@@ -1108,6 +1144,8 @@ class vhd_entity:
         self.name = name
         self.basename = ''
         self.signature = None
+        self.vhdl_name = name
+        self.generics = []
         self.ports_list = ports_list
         self.ports_dict = ports_dict
         self.instance = instance
@@ -1309,6 +1347,7 @@ class _ToVHDLConvertor:
                  "vhdl_files",
                  "instance_entity",
                  "verbose_vhdl",
+                 "use_generics",
                  "_timescale",
                  )
 
@@ -1330,6 +1369,9 @@ class _ToVHDLConvertor:
         self.vhdl_files = []
         self.instance_entity = {}
         self.verbose_vhdl = True
+        # Write the constants and ROMs of the sub-entities as generics, so
+        # calls of the same function with different values share one entity.
+        self.use_generics = False
         self._timescale = "1 ns"
 
     def __call__(self, func, *args, **kwargs):
@@ -1425,8 +1467,11 @@ class _ToVHDLConvertor:
 
         sigs_list = []
 
-        signature_names = dict()
-        signatures = set()
+        # Entities are merged by their generated text: two calls that give the
+        # same VHDL share one entity, whatever their parameters were. The name
+        # is chosen after the text is known (the text uses _ENTITY_NAME).
+        text_names = dict()
+        used_names = set()
         self.instance_entity.clear()
 
         for entity, p_entity in hierarchy.entities_list:
@@ -1453,17 +1498,16 @@ class _ToVHDLConvertor:
             # managed
             _convertGens(entity.architecture, gfile)
             signature = _EntitySignature.fromEntityFrame(entity, p_entity.frame)
-
-            _ToVHDLConvertor._check_names(signature, signature_names)
             entity.signature = signature
-            entity_name = signature_names[entity.signature]
-            _writeEntityHeader(sfile, entity, doc, entity_name)
+            entity.generics = _entityGenerics(entity, self.use_generics)
+
+            _writeEntityHeader(sfile, entity, doc, _ENTITY_NAME)
             _writeFuncDecls(sfile)
-            _writeCompDecls(sfile, entity, lib, signature_names)
+            _writeCompDecls(sfile, entity, lib)
             _writeUserCompDecls(sfile, compDecls)
             _writeSigDecls(sfile, entity.architecture)
             # Write the constans declarations.
-            _writeConstants(sfile, entity.architecture)
+            _writeConstants(sfile, entity.architecture, entity.generics)
 
             # Writting the processes
             sfile.write(gfile.getvalue())
@@ -1471,18 +1515,29 @@ class _ToVHDLConvertor:
 
             _writeSignalConversions(sfile, entity.architecture)
 
-            _writeCompUnits(sfile, entity, signature_names)
+            _writeCompUnits(sfile, entity)
 
             _writeModuleFooter(sfile, arch)
 
             sfile.write("\n")
 
-            if signature in signatures:
+            text = sfile.getvalue()
+            key = (signature.name, text)
+            if key in text_names:
+                entity.vhdl_name = text_names[key]
                 continue
 
-            signatures.add(signature)
+            entity_name = signature.name
+            suffix = 0
+            while entity_name.upper() in used_names:
+                suffix += 1
+                entity_name = "%s_%d" % (signature.name, suffix)
+            used_names.add(entity_name.upper())
+            text_names[key] = entity_name
+            entity.vhdl_name = entity_name
 
-            entities_files.append((entity_name, sfile.getvalue()))
+            entities_files.append((entity_name,
+                                   text.replace(_ENTITY_NAME, entity_name)))
             self.instance_entity[entity.name] = entity_name
             sfile.close()
             # clean-up properly #
@@ -1528,15 +1583,6 @@ class _ToVHDLConvertor:
             return func
         else:
             return h.top
-
-    @staticmethod
-    def _check_names(signature, signature_names):
-        if signature not in signature_names:
-            names = set(signature_names.values())
-            new_name = signature.name
-            while signature.name in names:
-                signature.name = new_name + _genUniqueSuffix.next()
-            signature_names[signature] = signature.name
 
     @property
     def timescale(self):
@@ -1712,6 +1758,7 @@ def _writeModuleHeader(f, pckName, lib, useClauses, version="93",
 
 def _writeEntityHeader(f, entity, doc, entity_name):
     print(f"entity {entity_name} is", file=f)
+    _writeGenerics(f, entity.generics, "    ")
     if entity.ports_list:
         f.write("    port (")
         c = ''
@@ -1812,46 +1859,86 @@ def _writeFuncDecls(f):
     # print >> f, package
 
 
-def _writeConstants(f, architecture):
-    f.write("\n")
-    # guess nice representation
-    sorted_list = list(architecture.const_dict.values())
-    sorted_list.sort(key=lambda x: x.name)
+_ENTITY_NAME = "MYHDL_ENTITY_NAME_PLACEHOLDER"
 
+
+def _entityGenerics(entity, use_generics):
+    """The constants of entity that are written as generics.
+
+    Only sub-entities have generics (the top level has no instance to give
+    their values), and only when use_generics is set.
+    """
+    if not use_generics or entity.level <= 1:
+        return []
+    return _usedConstants(entity.architecture)
+
+
+def _usedConstants(architecture):
+    """The constants the architecture declares, sorted by name.
+
+    A tuple bound to several names (e.g. a module ROM passed as an argument)
+    has one _RomInfo, which the generated code uses by its current name, so
+    the other names are not declared.
+    """
+    consts = [c for c in architecture.const_dict.values()
+              if c.used and c.name != '_' and
+              not (isinstance(c.value, _RomInfo) and c.value.name != c.name)]
+    consts.sort(key=lambda x: x.name)
+    return consts
+
+
+def _constantType(c):
+    if isinstance(c.value, _RomInfo):
+        return c.vhd_type.toStr(False)
+    if isinstance(c.vhd_type, vhd_vector):
+        return c.vhd_type.toStr(True)
+    return c.vhd_type.toStr(False)
+
+
+def _constantValue(c, column, architecture):
+    """VHDL literal of constant c; a ROM aggregate is aligned at column."""
+    if not isinstance(c.value, _RomInfo):
+        return c.vhd_type.literal(c.value.value)
+    items = []
+    for idx, v in enumerate(c.value.mem):
+        try:
+            s = c.vhd_type.type.literal(v)
+        except ToVHDLError as e:
+            raise ToVHDLError(f"Invalid constant value: {v} in entity "
+                              f"{architecture.entity.name}") from e
+        items.append("%s => %s" % (idx, s))
+    sep = ',\n' + ' ' * (column + 1)
+    return "(" + sep.join(items) + '\n' + ' ' * (column + 1) + ")"
+
+
+def _writeGenerics(f, generics, indent):
+    """Write the generic clause (no default values: every instance maps them)."""
+    if not generics:
+        return
+    f.write(indent + "generic (")
+    c = ''
+    for g in generics:
+        if not check_correct_identifier(g.name):
+            raise ToVHDLError(f"Invalid generic identifier: {g.name}")
+        f.write("%s\n%s    %s: %s" % (c, indent, g.name, _constantType(g)))
+        c = ';'
+    f.write("\n%s);\n" % indent)
+
+
+def _writeConstants(f, architecture, generics=()):
+    f.write("\n")
     indent_length = 4
     indent = " " * indent_length
+    generic_names = {g.name for g in generics}
 
-    for c in sorted_list:
-        if not c.used:
+    for c in _usedConstants(architecture):
+        n = c.name
+        if n in generic_names:
             continue
-        if isinstance(c.value, _RomInfo):
-            n = c.name
-            t = c.vhd_type.toStr(False)
-            str_rom = indent + "constant %s: %s := (" % (n, t)
-            str_len = len(str_rom)
-            str_indent = ',\n' + (' ' * str_len)
-            for idx, v in enumerate(c.value.mem):
-                f.write(str_rom)
-                try:
-                    s = c.vhd_type.type.literal(v)
-                except ToVHDLError as e:
-                    raise ToVHDLError(f"Invalid constant value: {v} in entity {architecture.entity.name}") from e
-                f.write("%s => %s" % (idx, s))
-                str_rom = str_indent
-            f.write('\n' + (' ' * str_len) + ");\n")
-        else:
-            n = c.name
-            v = c.value.value
-            if n == '_':
-                continue
-            if isinstance(c.vhd_type, vhd_vector):
-                t = c.vhd_type.toStr(True)
-            else:
-                t = c.vhd_type.toStr(False)
-            s = c.vhd_type.literal(v)
-            f.write(indent)
-            f.write("constant %s: %s := %s;\n" %
-                    (n, t, s))
+        str_const = indent + "constant %s: %s := " % (n, _constantType(c))
+        f.write(str_const)
+        f.write(_constantValue(c, len(str_const), architecture))
+        f.write(";\n")
         if not check_correct_identifier(n):
             raise ToVHDLError(f"Invalid constant identifier: {n} in entity {architecture.entity.name}")
     f.write("\n")
@@ -1896,15 +1983,19 @@ def _writeSigDecls(f, architecture):
     print(file=f)
 
 
-def _writeCompDecls(f, entity, lib, signature_names):
+def _writeCompDecls(f, entity, lib):
     components = entity.architecture.components
     components_entity_names = set()
     for name in components:
         component = components[name]
-        entity_name = signature_names[component.entity.signature]
+        entity_name = component.entity.vhdl_name
         if entity_name in components_entity_names:
             continue
         f.write(f"    component {entity_name}")
+        if component.entity.generics:
+            f.write("\n")
+            _writeGenerics(f, component.entity.generics, "        ")
+            f.write("       ")
         f.write(" port (")
         c = ''
         for port_name in component.entity.ports_list:
@@ -1950,17 +2041,27 @@ def _writeSignalConversions(f, architecture):
         print(file=f)
 
 
-def _writeCompUnits(f, entity, signature_names):
+def _writeCompUnits(f, entity):
     first = False
     for unit_name in entity.architecture.components:
         component = entity.architecture.components[unit_name]
-        entity_name = signature_names[component.entity.signature]
+        entity_name = component.entity.vhdl_name
         if len(component.entity.ports_list) > 0:
             if not first:
                 first = True
                 print("    -- Begin units connection", file=f)
                 print(file=f)
             f.write(f"    U_{unit_name} : {entity_name}\n")
+            if component.entity.generics:
+                f.write("        generic map (")
+                c = ''
+                for g in component.entity.generics:
+                    head = "%s => " % g.name
+                    f.write(c + head)
+                    f.write(_constantValue(g, 21 + len(head),
+                                           component.entity.architecture))
+                    c = ",\n                     "
+                f.write("\n                     )\n")
             f.write("        port map (")
             c = ''
             for port_name in component.entity.ports_list:
@@ -2040,7 +2141,7 @@ def _writeModuleFooter(f, arch):
 def _convertGens(architecture, vfile):
     python_names = set()
     for process in architecture.process_list:
-        p_name = process.generator.name.upper()
+        p_name = make_correct_identifier(process.generator.name.upper(), 'PROC')
         vhdl_name = p_name
         while vhdl_name in python_names:
             vhdl_name = p_name + _genUniqueSuffix.next()
