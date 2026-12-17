@@ -338,7 +338,8 @@ class _GenerateHierarchy:
             # Number the generated labels per entity.
             _Label.reset()
             self._registerWidths(p_entity)
-            gen_list = _analyzeGens(p_entity_obj, absnames)
+            gen_list = _analyzeGens(p_entity_obj, absnames,
+                                    self.width_generics.get(id(p_entity)))
 
             self._analyzeEnums(gen_list)
 

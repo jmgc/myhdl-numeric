@@ -337,6 +337,22 @@ def body_widths(func, values, generics):
     return result
 
 
+def value_widths(node, obj, values, generics):
+    """Symbolic sizes of a value constructor node that built obj, or None.
+
+    Used for variables in generators: tmp = intbv(0)[width:] gives
+    (WIDTH,) when width is a generic and the sizes match obj.
+    """
+    if not generics:
+        return None
+    sizes = _value_sizes(node, values, generics)
+    if sizes is None or not names_of(sizes):
+        return None
+    if _real_sizes(obj, sizes) != tuple(int(x) for x in sizes):
+        return None
+    return sizes
+
+
 def generic_names(argnames, values, taken):
     """Generic names of the integer arguments: upper case, '_G' if taken."""
     taken = {t.upper() for t in taken}
@@ -378,7 +394,11 @@ def set_width(owner, sig, sizes):
 def use_widths(owner):
     """Make owner the entity whose widths get_width returns (None: none)."""
     global _current
-    _current = None if owner is None else id(owner)
+    if owner is None:
+        _current = None
+    else:
+        _current = id(owner)
+        _registry.setdefault(_current, (owner, {}))
 
 
 def get_width(sig):
@@ -389,6 +409,12 @@ def get_width(sig):
     if entry is None or entry[0] is not sig:
         return None
     return entry[1]
+
+
+def set_current_width(obj, sizes):
+    """Register the symbolic sizes of obj under the current entity."""
+    if _current is not None:
+        _registry[_current][1][id(obj)] = (obj, sizes)
 
 
 def owner_widths(owner):

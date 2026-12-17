@@ -140,3 +140,46 @@ def test_zero_literal_is_symbolic():
     entity = text[text.index("architecture MyHDL of acc is"):]
     entity = entity[:entity.index("end architecture")]
     assert not re.search(r'"0{5,}"', entity)
+
+
+def mix(dout, din, clk, width):
+
+    @always(clk.posedge)
+    def logic():
+        tmp = intbv(0)[width:]
+        tmp[:] = din
+        dout.next = tmp ^ din
+
+    return logic
+
+
+def mix_bench():
+    clk = Signal(bool(0))
+    d8 = Signal(intbv(0)[8:])
+    q8 = Signal(intbv(0)[8:])
+    d4 = Signal(intbv(0)[4:])
+    q4 = Signal(intbv(0)[4:])
+    u8 = mix(q8, d8, clk, 8)
+    u4 = mix(q4, d4, clk, 4)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(20):
+            d8.next = (i * 37) % 256
+            d4.next = i % 16
+            yield clk.negedge
+            print(int(q8), int(q4))
+        raise StopSimulation()
+
+    return u8, u4, clkgen, stimulus
+
+
+def test_variable_width_is_symbolic():
+    text = _verify(mix_bench, True)
+    assert re.search(r'variable tmp: unsigned\(WIDTH - 1 downto 0\)', text)
