@@ -349,3 +349,57 @@ def generic_names(argnames, values, taken):
                 g += '_G'
             result[n] = g
     return result
+
+
+# Registry of the symbolic widths of signals, per entity.
+#
+# A signal declared in a parent and passed to a child as a port has the
+# parent's width expression, which uses the parent's generics: it must not be
+# used in the child. So widths are registered per owner (the entity whose
+# body declares the signal) and looked up only for the current owner.
+# _Signal has __slots__, so the widths cannot be stored on the signal.
+
+_registry = {}
+_current = None
+
+
+def reset_widths():
+    """Forget all registered widths (start of a conversion)."""
+    global _current
+    _registry.clear()
+    _current = None
+
+
+def set_width(owner, sig, sizes):
+    """Register the symbolic sizes of sig, declared in the body of owner."""
+    _registry.setdefault(id(owner), (owner, {}))[1][id(sig)] = (sig, sizes)
+
+
+def use_widths(owner):
+    """Make owner the entity whose widths get_width returns (None: none)."""
+    global _current
+    _current = None if owner is None else id(owner)
+
+
+def get_width(sig):
+    """The symbolic sizes of sig in the current entity, or None."""
+    if _current is None or _current not in _registry:
+        return None
+    entry = _registry[_current][1].get(id(sig))
+    if entry is None or entry[0] is not sig:
+        return None
+    return entry[1]
+
+
+def owner_widths(owner):
+    """All the sizes registered for owner."""
+    entry = _registry.get(id(owner))
+    return [] if entry is None else [s for _, s in entry[1].values()]
+
+
+class _WidthGeneric:
+    """An integer argument of a block written as a VHDL generic."""
+
+    def __init__(self, name, value):
+        self.name = name
+        self.value = value

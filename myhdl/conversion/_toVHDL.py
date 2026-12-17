@@ -57,6 +57,9 @@ from .._instance import _Instantiator
 from .._intbv import intbv
 from .._misc import downrange
 from .._modbv import modbv
+from ._widths import (_WidthGeneric, body_widths, generic_names, get_width,
+                      names_of, owner_widths, reset_widths, set_width,
+                      use_widths, vhdl)
 from .._resolverefs import _suffixer
 from .._simulator import now, _simulator
 from .._util import _isTupleOfInts, _isTupleOfFloats, _isTupleOfBitArray
@@ -225,7 +228,10 @@ def make_correct_identifier(name: str, suffix: str) -> str:
 
 
 class _GenerateHierarchy:
-    def __init__(self):
+    def __init__(self, use_generics=False):
+        self.use_generics = use_generics
+        # id(p_entity) -> {python argument name: generic name}
+        self.width_generics = {}
         self.entities_list = []
         self.mem_types = {}
         self.enum_types = {}
@@ -246,6 +252,7 @@ class _GenerateHierarchy:
         absnames = h.names
 
         entity_names_dict = dict()
+        reset_widths()
 
         # Search the associated entities (components)
         for idx, p_entity in enumerate(entity_list):
@@ -330,6 +337,7 @@ class _GenerateHierarchy:
             self._check_generators(p_entity_obj)
             # Number the generated labels per entity.
             _Label.reset()
+            self._registerWidths(p_entity)
             gen_list = _analyzeGens(p_entity_obj, absnames)
 
             self._analyzeEnums(gen_list)
@@ -815,6 +823,30 @@ class _GenerateHierarchy:
             if sig._assign and sig._assign._driven is not None:
                 sig._driven = "wire"
                 sig._assign._read = True
+
+    def _registerWidths(self, p_entity):
+        """Register the widths p_entity's body declares, as expressions.
+
+        Only for sub-entities with use_generics: the integer arguments of the
+        block become generics, and the widths of the signals its body
+        declares are written in terms of them. Makes p_entity the entity
+        whose widths inferVhdlObj uses.
+        """
+        use_widths(p_entity)
+        if not self.use_generics or p_entity.level <= 1:
+            return
+        info = inspect.getargvalues(p_entity.frame)
+        values = info.locals
+        taken = [n for n in values if n not in info.args]
+        generics = generic_names(info.args, values, taken)
+        self.width_generics[id(p_entity)] = generics
+        if not generics:
+            return
+        for name, sizes in body_widths(p_entity.func, values,
+                                       generics).items():
+            obj = values[name]
+            for sig in (obj if isinstance(obj, list) else [obj]):
+                set_width(p_entity, sig, sizes)
 
     def _check_generators(self, generator_list):
         for generator in generator_list:
@@ -1447,7 +1479,7 @@ class _ToVHDLConvertor:
 
         stdLogicPorts = self.std_logic_ports
 
-        genHier = _GenerateHierarchy()
+        genHier = _GenerateHierarchy(self.use_generics)
         hierarchy = genHier(h, stdLogicPorts)
 
         lib = self.library
@@ -1477,6 +1509,7 @@ class _ToVHDLConvertor:
         for entity, p_entity in hierarchy.entities_list:
             sfile = StringIO()
             _genUniqueSuffix.reset()
+            use_widths(p_entity)
 
             if len(entity.ports_list) == 0 and entity.level > 1:
                 raise ToVHDLWarning("Entity without ports: %s" %
@@ -1499,7 +1532,9 @@ class _ToVHDLConvertor:
             _convertGens(entity.architecture, gfile)
             signature = _EntitySignature.fromEntityFrame(entity, p_entity.frame)
             entity.signature = signature
-            entity.generics = _entityGenerics(entity, self.use_generics)
+            entity.generics = _entityGenerics(
+                entity, self.use_generics, p_entity,
+                hierarchy.width_generics.get(id(p_entity), {}))
 
             _writeEntityHeader(sfile, entity, doc, _ENTITY_NAME)
             _writeFuncDecls(sfile)
@@ -1862,15 +1897,29 @@ def _writeFuncDecls(f):
 _ENTITY_NAME = "MYHDL_ENTITY_NAME_PLACEHOLDER"
 
 
-def _entityGenerics(entity, use_generics):
-    """The constants of entity that are written as generics.
+def _entityGenerics(entity, use_generics, p_entity=None, width_names=None):
+    """The constants and width arguments of entity written as generics.
 
     Only sub-entities have generics (the top level has no instance to give
-    their values), and only when use_generics is set.
+    their values), and only when use_generics is set. width_names maps the
+    block's integer arguments to their generic names; those used by the
+    registered widths of p_entity are generics, and a constant of the same
+    name is written once, as the width generic.
     """
     if not use_generics or entity.level <= 1:
         return []
-    return _usedConstants(entity.architecture)
+    generics = []
+    if p_entity is not None and width_names:
+        used = names_of(owner_widths(p_entity))
+        values = inspect.getargvalues(p_entity.frame).locals
+        for arg, name in width_names.items():
+            if name in used:
+                generics.append(_WidthGeneric(name, int(values[arg])))
+    names = {g.name for g in generics}
+    generics += [c for c in _usedConstants(entity.architecture)
+                 if c.name not in names]
+    generics.sort(key=lambda x: x.name)
+    return generics
 
 
 def _usedConstants(architecture):
@@ -1888,6 +1937,8 @@ def _usedConstants(architecture):
 
 
 def _constantType(c):
+    if isinstance(c, _WidthGeneric):
+        return "integer"
     if isinstance(c.value, _RomInfo):
         return c.vhd_type.toStr(False)
     if isinstance(c.vhd_type, vhd_vector):
@@ -1897,6 +1948,8 @@ def _constantType(c):
 
 def _constantValue(c, column, architecture):
     """VHDL literal of constant c; a ROM aggregate is aligned at column."""
+    if isinstance(c, _WidthGeneric):
+        return str(c.value)
     if not isinstance(c.value, _RomInfo):
         return c.vhd_type.literal(c.value.value)
     items = []
@@ -4363,7 +4416,7 @@ class vhd_vector(vhd_type):
 
     def toStr(self, constr=True):
         if constr:
-            return "std_logic_vector(%s downto 0)" % (self.size - 1)
+            return "std_logic_vector(%s downto 0)" % vhdl(self.size - 1)
         else:
             return "std_logic_vector"
 
@@ -4484,7 +4537,7 @@ class vhd_unsigned(vhd_vector):
 
     def toStr(self, constr=True):
         if constr:
-            return "unsigned(%s downto 0)" % (self.size - 1)
+            return "unsigned(%s downto 0)" % vhdl(self.size - 1)
         else:
             return "unsigned"
 
@@ -4605,7 +4658,7 @@ class vhd_signed(vhd_vector):
 
     def toStr(self, constr=True):
         if constr:
-            return "signed(%s downto 0)" % (self.size - 1)
+            return "signed(%s downto 0)" % vhdl(self.size - 1)
         else:
             return "signed"
 
@@ -4733,7 +4786,8 @@ class vhd_sfixed(vhd_type):
 
     def toStr(self, constr=True):
         if constr:
-            return "sfixed(%s downto %s)" % (self.size[0], self.size[1])
+            return "sfixed(%s downto %s)" % (vhdl(self.size[0]),
+                                             vhdl(self.size[1]))
         else:
             return "sfixed"
 
@@ -5030,13 +5084,17 @@ def inferVhdlObj(obj):
     if vhd is None:
         return vhd
     elif issubclass(vhd, (vhd_unsigned, vhd_signed)):
-        vhd = vhd(size=len(obj))
+        sizes = get_width(obj)
+        vhd = vhd(size=sizes[0] if sizes else len(obj))
         if (isinstance(obj, _Signal) and obj._type is intbv) or \
                 isinstance(obj, intbv):
             vhd.from_intbv = True
     elif issubclass(vhd, vhd_sfixed):
         high = getattr(obj, 'high', False)
         low = getattr(obj, 'low', False)
+        sizes = get_width(obj)
+        if sizes and len(sizes) == 2:
+            high, low = sizes
         # vhd_sfixed represents the vhdl element, so the sizes are
         # represented in the same format.
         fixed_truncate = getattr(obj, 'rounding', fixmath.roundings.round)
@@ -5055,7 +5113,8 @@ def inferVhdlObj(obj):
         low = getattr(obj, 'low', None)
         if low is not None and low < 0:
             raise ToVHDLError("Vector low cannot be negative")
-        vhd = vhd_vector(size=len(obj))
+        sizes = get_width(obj)
+        vhd = vhd_vector(size=sizes[0] if sizes else len(obj))
     elif issubclass(vhd, vhd_std_logic):
         vhd = vhd()
     elif issubclass(vhd, vhd_enum):
