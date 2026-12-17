@@ -814,6 +814,10 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         argsAreInputs = True
         if type(f) is type and issubclass(f, (intbv, bitarray)):
             node.obj = self.getVal(node)
+            sizes = value_widths(node, node.obj, self.tree.symdict,
+                                 getattr(self.tree, 'width_generics', {}))
+            if sizes is not None:
+                set_current_width(node.obj, sizes)
         elif f in numeric_functions_dict:
             # Add the object as the first argument.
             node.obj = self.getVal(node)

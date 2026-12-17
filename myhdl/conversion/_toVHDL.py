@@ -57,7 +57,8 @@ from .._instance import _Instantiator
 from .._intbv import intbv
 from .._misc import downrange
 from .._modbv import modbv
-from ._widths import (_Width, _WidthGeneric, body_calls, body_widths,
+from ._widths import (_Width, _WidthGeneric, body_calls,
+                      body_interface_widths, body_widths,
                       generic_names, get_calls, get_width, match_call,
                       names_of, owner_widths, port_sizes, reset_widths,
                       resolve_port_tokens, set_calls, set_width, use_widths,
@@ -868,6 +869,9 @@ class _GenerateHierarchy:
             obj = values[name]
             for sig in (obj if isinstance(obj, list) else [obj]):
                 set_width(p_entity, sig, sizes)
+        for sig, sizes in body_interface_widths(p_entity.func, values,
+                                                generics):
+            set_width(p_entity, sig, sizes)
 
     def _check_generators(self, generator_list):
         for generator in generator_list:
@@ -3676,14 +3680,14 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             low = 0
 
         if lower is None:
-            self.write("%s" % high)
+            self.write(vhdl(high))
         else:
             self.write("integer(")
             self.visit(lower)
             self.write("-1)")
         self.write(" downto ")
         if upper is None:
-            self.write("%s" % low)
+            self.write(vhdl(low))
         else:
             self.visit(upper)
         self.write(")")
@@ -3979,11 +3983,22 @@ def _convertInitVal(reg, init):
     pre, suf = '', ''
     if isinstance(reg, _Signal):
         tipe = inferVhdlObj(reg._init)
+        if get_width(reg) is not None:
+            tipe = inferVhdlObj(reg)
         if not reg._numeric:
             pre, suf = 'std_logic_vector(', ')'
     else:
         assert isinstance(reg, (intbv, bitarray))
         tipe = inferVhdlObj(reg)
+    if isinstance(tipe, (vhd_vector, vhd_sfixed)) and names_of(tipe.size):
+        value = init
+        if isinstance(tipe, vhd_vector) and not isinstance(init, (int, float)):
+            value = int(init)
+        literal = tipe.literal(value)
+        if isinstance(tipe, (vhd_unsigned, vhd_signed, vhd_sfixed)) or \
+                not pre:
+            return '%s%s%s' % (pre, literal, suf)
+        return literal
     if isinstance(tipe, (vhd_boolean, vhd_std_logic)):
         v = "'1'" if init else "'0'"
     elif isinstance(tipe, vhd_unsigned):

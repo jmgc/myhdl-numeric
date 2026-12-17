@@ -7,7 +7,8 @@ import re
 
 import pytest
 
-from myhdl import Signal, intbv, modbv, sfixba, always, instance, delay, \
+from myhdl import Signal, intbv, modbv, sfixba, uintba, bitarray, \
+    always_seq, ResetSignal, always, instance, delay, \
     StopSimulation, conversion, toVHDL
 from myhdl.conversion._verify import _simulators
 
@@ -398,3 +399,67 @@ def test_unconnected_output_is_not_open():
     assert re.findall(r'(?m)^entity (dbg_acc(?:_\d+)?) is', text) == \
         ["dbg_acc"]
     assert not re.search(r'dbg => open\b', text)
+
+
+class Cfg:
+    def __init__(self, width):
+        self.div = Signal(uintba(0, width))
+        self.en = Signal(False)
+
+
+def mgr(reset, clk, cfg, dout, width):
+    """spi_manager-like: interface ports, bitarray, local interface, reset."""
+    reg = Signal(bitarray(0, width, 0))
+    local = Cfg(width)
+    count = Signal(uintba(0, width + 1))
+
+    @always_seq(clk.posedge, reset=reset)
+    def logic():
+        v = uintba(reg.val)
+        assert (cfg.div & uintba(1, width)) == 0
+        if cfg.en:
+            local.div.next = cfg.div
+            v[:] = local.div
+            reg.next = v
+            count.next = count + 1
+        dout.next = reg
+
+    return logic
+
+
+def mgr_bench():
+    clk = Signal(bool(0))
+    reset = ResetSignal(0, active=1, isasync=True)
+    c16 = Cfg(16)
+    c8 = Cfg(8)
+    q16 = Signal(bitarray(0, 16, 0))
+    q8 = Signal(bitarray(0, 8, 0))
+    u16 = mgr(reset, clk, c16, q16, 16)
+    u8 = mgr(reset, clk, c8, q8, 8)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        reset.next = 1
+        yield clk.negedge
+        reset.next = 0
+        for i in range(20):
+            c16.en.next = bool(i % 3)
+            c8.en.next = bool(i % 2)
+            c16.div.next = (i * 74) % 65536
+            c8.div.next = (i * 6) % 256
+            yield clk.negedge
+            print("%s %s" % (q16, q8))
+        raise StopSimulation()
+
+    return u16, u8, clkgen, stimulus
+
+
+def test_manager_patterns_one_entity():
+    text = _verify(mgr_bench, True)
+    assert re.findall(r'(?m)^entity (mgr(?:_\d+)?) is', text) == ["mgr"]

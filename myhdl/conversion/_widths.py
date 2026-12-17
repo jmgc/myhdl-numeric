@@ -194,6 +194,8 @@ def symbolic(node, values, generics):
         v = values[node.id]
         if not _is_int(v):
             return None
+        if isinstance(v, _Width):
+            return v
         if node.id in generics:
             name = generics[node.id]
             return _Width(int(v), name, {name})
@@ -258,7 +260,7 @@ def _value_sizes(node, values, generics):
             return None
         return (hi - lo,)
     name = _call_name(node)
-    if name in ('uintba', 'sintba', 'sfixba'):
+    if name in ('uintba', 'sintba', 'sfixba', 'bitarray'):
         hi_node = _arg(node, 1, 'high')
         lo_node = _arg(node, 2, 'low')
         if hi_node is None:
@@ -337,20 +339,81 @@ def body_widths(func, values, generics):
     return result
 
 
+def _copied_sizes(node, values):
+    """Sizes of a copy of a signal: sig, sig.val or uintba(sig.val)."""
+    if isinstance(node, ast.Call) and len(node.args) == 1 and \
+            not node.keywords and _call_name(node) in \
+            ('uintba', 'sintba', 'sfixba', 'bitarray', 'intbv', 'modbv'):
+        node = node.args[0]
+    if isinstance(node, ast.Attribute) and node.attr == 'val':
+        node = node.value
+    if isinstance(node, ast.Name) and node.id in values:
+        return get_width(values[node.id])
+    return None
+
+
 def value_widths(node, obj, values, generics):
     """Symbolic sizes of a value constructor node that built obj, or None.
 
     Used for variables in generators: tmp = intbv(0)[width:] gives
     (WIDTH,) when width is a generic and the sizes match obj.
     """
-    if not generics:
-        return None
     sizes = _value_sizes(node, values, generics)
+    if sizes is None:
+        sizes = _copied_sizes(node, values)
     if sizes is None or not names_of(sizes):
         return None
     if _real_sizes(obj, sizes) != tuple(int(x) for x in sizes):
         return None
     return sizes
+
+
+def body_interface_widths(func, values, generics):
+    """Widths of the signals of interfaces a block body creates.
+
+    For 'name = Cls(args)' in the body, the 'self.attr = Signal(<ctor>)'
+    statements of Cls.__init__ are read with the arguments of the call.
+    Returns [(signal, sizes)], checked against the real signals.
+    """
+    result = []
+    module = getattr(func, '__globals__', {})
+    for stmt in _function_body(func):
+        if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and
+                isinstance(stmt.targets[0], ast.Name) and
+                isinstance(stmt.value, ast.Call) and
+                isinstance(stmt.value.func, ast.Name)):
+            continue
+        obj = values.get(stmt.targets[0].id)
+        cls = values.get(stmt.value.func.id, module.get(stmt.value.func.id))
+        if not isinstance(cls, type) or not isinstance(obj, cls) or \
+                not hasattr(obj, '__dict__'):
+            continue
+        init = cls.__init__
+        try:
+            signature = inspect.signature(init)
+        except (TypeError, ValueError):
+            continue
+        args = [symbolic(a, values, generics) for a in stmt.value.args]
+        kwargs = {kw.arg: symbolic(kw.value, values, generics)
+                  for kw in stmt.value.keywords if kw.arg is not None}
+        try:
+            bound = signature.bind(obj, *args, **kwargs).arguments
+        except TypeError:
+            continue
+        init_values = {k: v for k, v in bound.items() if v is not None}
+        for node in _function_body(init):
+            if not (isinstance(node, ast.Assign) and len(node.targets) == 1
+                    and isinstance(node.targets[0], ast.Attribute) and
+                    isinstance(node.targets[0].value, ast.Name) and
+                    node.targets[0].value.id == 'self'):
+                continue
+            sizes = _signal_sizes(node.value, init_values, {})
+            sig = getattr(obj, node.targets[0].attr, None)
+            if sizes is None or sig is None or not names_of(sizes):
+                continue
+            if _real_sizes(sig, sizes) == tuple(int(x) for x in sizes):
+                result.append((sig, sizes))
+    return result
 
 
 def generic_names(argnames, values, taken):
