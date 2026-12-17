@@ -58,7 +58,7 @@ from .._instance import _Instantiator
 from .._intbv import intbv
 from .._misc import downrange
 from .._modbv import modbv
-from ._widths import (_Width, _WidthGeneric, attr_width, body_calls,
+from ._widths import (_Width, _WidthGeneric, _is_int, attr_width, body_calls,
                       body_interface_widths, body_widths,
                       generic_names, get_calls, get_width, match_call,
                       names_of, owner_widths, port_sizes, reset_widths,
@@ -231,6 +231,15 @@ def make_correct_identifier(name: str, suffix: str) -> str:
     return new_name
 
 
+def _keepsRange(sig):
+    """Whether a port with actual sig keeps its index range.
+
+    An unconstrained port takes the range of its actual: a slice sig(h, l)
+    with l != 0 would not index from 0.
+    """
+    return isinstance(sig, _SliceSignal) and sig._right not in (None, 0)
+
+
 def _portSignals(objs, depth=2):
     """The signals in objs and in their attributes (interfaces)."""
     result = []
@@ -265,6 +274,15 @@ class _GenerateHierarchy:
         p_v_entity_dict = {}
         entity_list = self._flatten(h.hierarchy[:])
         self.std_logic_ports = stdLogicPorts
+        # Lists of signals given to an instance as a port: their element
+        # type must be the same in the parent and the child.
+        self.port_lists = set()
+        for inst in entity_list:
+            info = inspect.getargvalues(inst.frame)
+            for n in info.args:
+                v = info.locals.get(n)
+                if isinstance(v, list):
+                    self.port_lists.add(id(v))
         self.userCodeMap = h.userCodeMap
         absnames = h.names
 
@@ -864,7 +882,7 @@ class _GenerateHierarchy:
         converted = (intbv, bitarray, uintba, sintba, sfixba) \
             if getattr(self, 'std_logic_ports', False) else ()
         for sig in _portSignals([values[n] for n in info.args]):
-            if getattr(sig, '_type', None) in converted:
+            if getattr(sig, '_type', None) in converted or _keepsRange(sig):
                 continue
             sizes = port_sizes(sig)
             if sizes is not None:
@@ -875,6 +893,9 @@ class _GenerateHierarchy:
         for name, sizes in body_widths(p_entity.func, values,
                                        generics).items():
             obj = values[name]
+            if isinstance(obj, list) and \
+                    id(obj) in getattr(self, 'port_lists', ()):
+                continue
             for sig in (obj if isinstance(obj, list) else [obj]):
                 set_width(p_entity, sig, sizes)
         for sig, sizes in body_interface_widths(p_entity.func, values,
@@ -1866,6 +1887,10 @@ def _writePort(f, port, entity=True, open_port=False):
     # VHDL cannot give one without the index range.
     open_port = open_port and not port.convert and \
         isinstance(port.vhd_type, (vhd_vector, vhd_sfixed))
+    # An unconstrained port takes the range of its actual: a slice sig(h, l)
+    # with l != 0 would not index from 0, so its port keeps its range.
+    if open_port and _keepsRange(port.signal):
+        open_port = False
     if open_port:
         port_type = port.vhd_type.toStr(False)
 
@@ -4240,6 +4265,14 @@ def _symbolicFixedLiteral(value, size):
     try:
         v = float(value)
     except (TypeError, ValueError):
+        return None
+    # A decimal literal only when the float is exact; otherwise the caller
+    # writes the exact bit string.
+    if isinstance(value, int) and abs(value) >= (1 << 53):
+        return None
+    high, low = getattr(value, 'high', None), getattr(value, 'low', None)
+    if not isinstance(value, (int, float)) and \
+            (not _is_int(high) or not _is_int(low) or high - low > 53):
         return None
     if v.is_integer() and abs(v) < (1 << 31):
         text = "%d" % int(v)

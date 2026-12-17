@@ -72,3 +72,24 @@ def test_generic_names_clash():
                          {"WIDTH"}) == {"width": "WIDTH_G"}
     assert generic_names(["en", "n"], {"en": True, "n": 3}, set()) == \
         {"n": "N"}
+
+
+def test_generic_names_legal_identifier():
+    # An argument whose upper-case name is not a VHDL identifier still
+    # gets a legal generic name.
+    got = generic_names(["_w", "range"], {"_w": 8, "range": 4}, set())
+    for name in got.values():
+        assert name[0].isalpha() and "__" not in name and \
+            not name.endswith("_")
+    assert got["range"] != "RANGE"
+
+
+def test_wide_fixed_literal_is_exact():
+    from myhdl import sfixba
+    from myhdl.conversion._toVHDL import _symbolicFixedLiteral
+    size = (_Width(65, "HI", frozenset({"HI"})),
+            _Width(-4, "LO", frozenset({"LO"})))
+    # Not exactly representable as a float: no decimal literal.
+    assert _symbolicFixedLiteral(2**60 + 1, size) is None
+    assert _symbolicFixedLiteral(sfixba(2**60 + 1, 65, -4), size) is None
+    assert _symbolicFixedLiteral(3, size) == "to_sfixed(3, HI, LO)"

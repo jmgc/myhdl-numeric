@@ -463,15 +463,21 @@ def body_interface_widths(func, values, generics):
 
 
 def generic_names(argnames, values, taken):
-    """Generic names of the integer arguments: upper case, '_G' if taken."""
+    """Generic names of the integer arguments.
+
+    Upper case and a legal VHDL identifier; '_G' is added while the name is
+    taken (case ignored) or already used by another argument.
+    """
+    from ._toVHDL import make_correct_identifier
     taken = {t.upper() for t in taken}
     result = {}
     for n in argnames:
         v = values.get(n)
         if _is_int(v):
-            g = n.upper()
-            if g in taken:
+            g = make_correct_identifier(n.upper(), 'G')
+            while g in taken:
                 g += '_G'
+            taken.add(g)
             result[n] = g
     return result
 

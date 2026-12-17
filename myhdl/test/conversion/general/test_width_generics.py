@@ -9,7 +9,7 @@ import pytest
 
 from myhdl import Signal, intbv, modbv, sfixba, uintba, bitarray, \
     always_seq, ResetSignal, always, instance, delay, \
-    StopSimulation, conversion, toVHDL
+    StopSimulation, always_comb, conversion, toVHDL
 from myhdl.conversion._verify import _simulators
 
 
@@ -482,3 +482,101 @@ def mgr_bench():
 def test_manager_patterns_one_entity():
     text = _verify(mgr_bench, True)
     assert re.findall(r'(?m)^entity (mgr(?:_\d+)?) is', text) == ["mgr"]
+
+
+def low_bit(dout, din, clk):
+    @always(clk.posedge)
+    def logic():
+        dout.next = din[0]
+
+    return logic
+
+
+def mid_slice(q, bvec, clk):
+    loc = Signal(intbv(0)[16:])
+
+    @always_comb
+    def cp():
+        loc.next = bvec
+
+    u = low_bit(q, loc(12, 8), clk)
+    return u, cp
+
+
+def slice_actual_bench():
+    clk = Signal(bool(0))
+    q = Signal(bool(0))
+    bvec = Signal(intbv(0)[16:])
+    u = mid_slice(q, bvec, clk)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(8):
+            bvec.next = i * 256
+            yield clk.negedge
+            print(int(q))
+        raise StopSimulation()
+
+    return u, clkgen, stimulus
+
+
+def test_slice_actual_indexes_from_zero():
+    # A slice loc(12, 8) given to a port: din[0] is loc[8].
+    _verify(slice_actual_bench, True)
+
+
+def list_sink(dout, regs, clk):
+    @always(clk.posedge)
+    def logic():
+        dout.next = regs[0] + regs[1]
+
+    return logic
+
+
+def list_src(dout, din, clk, width):
+    regs = [Signal(intbv(0)[width:]) for _ in range(2)]
+
+    @always(clk.posedge)
+    def logic():
+        regs[0].next = din
+        regs[1].next = regs[0]
+
+    s = list_sink(dout, regs, clk)
+    return logic, s
+
+
+def list_port_bench():
+    clk = Signal(bool(0))
+    d8 = Signal(intbv(0)[8:])
+    q8 = Signal(modbv(0)[8:])
+    d4 = Signal(intbv(0)[4:])
+    q4 = Signal(modbv(0)[4:])
+    u8 = list_src(q8, d8, clk, 8)
+    u4 = list_src(q4, d4, clk, 4)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(10):
+            d8.next = i * 7
+            d4.next = i
+            yield clk.negedge
+            print(int(q8), int(q4))
+        raise StopSimulation()
+
+    return u8, u4, clkgen, stimulus
+
+
+def test_list_of_symbolic_signals_as_port():
+    _verify(list_port_bench, True)
