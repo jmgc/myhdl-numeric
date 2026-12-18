@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from myhdl import Signal, intbv, modbv, sfixba, uintba, bitarray, \
+from myhdl import Signal, intbv, modbv, sfixba, uintba, sintba, bitarray, \
     always_seq, ResetSignal, always, instance, delay, \
     StopSimulation, always_comb, conversion, toVHDL
 from myhdl.conversion._verify import _simulators
@@ -580,3 +580,75 @@ def list_port_bench():
 
 def test_list_of_symbolic_signals_as_port():
     _verify(list_port_bench, True)
+
+
+class TrioIO:
+    def __init__(self, data_size):
+        self.input = [Signal(sintba(0, data_size + 1)) for _ in range(3)]
+        self.output = Signal(sintba(0, data_size + 1))
+
+
+def trio(reset, clk, io):
+    """No integer argument: every width comes from the ports, through
+    copies, list elements and arithmetic of port values."""
+    delta = [Signal(io.input[i].val - io.input[i - 1].val) for i in range(3)]
+    abs_delta = [Signal(delta[0].val) for _ in range(3)]
+    result = [Signal(io.output.val) for _ in range(2)]
+    mean_value = Signal(result[0].val + result[1].val)
+    delta_abs_0 = Signal(delta[0].val)
+
+    @always_comb
+    def arithmetic():
+        delta_abs_0.next = delta[0]
+        if delta[0] < 0:
+            delta_abs_0.next = -delta[0]
+        mean_value.next = result[0] + result[1]
+
+    @always_seq(clk.posedge, reset)
+    def logic():
+        delta[0].next = io.input[1] - io.input[0]
+        delta[1].next = io.input[2] - io.input[1]
+        delta[2].next = io.input[0] - io.input[2]
+        abs_delta[0].next = delta_abs_0
+        abs_delta[1].next = delta[1]
+        abs_delta[2].next = delta[2]
+        if abs_delta[0] > abs_delta[1]:
+            result[0].next = io.input[2]
+        else:
+            result[0].next = io.input[0]
+        result[1].next = io.input[1]
+        io.output.next = mean_value
+
+    return arithmetic, logic
+
+
+def trio_bench():
+    clk = Signal(bool(0))
+    reset = ResetSignal(0, active=1, isasync=False)
+    io12 = TrioIO(12)
+    io32 = TrioIO(32)
+    u12 = trio(reset, clk, io12)
+    u32 = trio(reset, clk, io32)
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(12):
+            for k in range(3):
+                io12.input[k].next = (i * 37 + k * 11) % 1000 - 500
+                io32.input[k].next = (i * 99991 + k * 7) - 600000
+            yield clk.negedge
+            print(int(io12.output), int(io32.output))
+        raise StopSimulation()
+
+    return u12, u32, clkgen, stimulus
+
+
+def test_widths_from_ports_one_entity():
+    text = _verify(trio_bench, True)
+    assert re.findall(r'(?m)^entity (trio(?:_\d+)?) is', text) == ["trio"]

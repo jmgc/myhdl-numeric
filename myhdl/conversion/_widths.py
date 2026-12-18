@@ -352,15 +352,91 @@ def _function_body(func):
     return []
 
 
+def _known_sizes(obj, known):
+    entry = known.get(id(obj))
+    if entry is not None and entry[0] is obj:
+        return entry[1]
+    return get_width(obj)
+
+
+def _operand(node, values, known):
+    """The registered sizes and the value of a signal operand, or None.
+
+    sig, sig.val, a.b.sig, and lst[i] (any index) of a list whose elements
+    all have the same registered sizes.
+    """
+    if isinstance(node, ast.Attribute) and node.attr == 'val':
+        node = node.value
+    if isinstance(node, ast.Subscript):
+        lst = _resolve(node.value, values)
+        if not isinstance(lst, list) or not lst:
+            return None
+        sizes = [_known_sizes(o, known) for o in lst]
+        if any(s is None for s in sizes) or \
+                len({tuple(vhdl(x) for x in s) for s in sizes}) != 1:
+            return None
+        return sizes[0], getattr(lst[0], '_val', None)
+    obj = _resolve(node, values)
+    if obj is None:
+        return None
+    sizes = _known_sizes(obj, known)
+    if sizes is None:
+        return None
+    return sizes, getattr(obj, '_val', None)
+
+
+def _expr_sizes(node, values, known):
+    """Sizes of an expression of signal values: copies, +, -, unary -, abs.
+
+    The rules of the numeric types: uintba/sintba keep the longer length;
+    sfixba gets one more high bit and the lower low bound.
+    """
+    if isinstance(node, ast.Call) and len(node.args) == 1 and \
+            not node.keywords and _call_name(node) == 'abs':
+        a = _expr_sizes(node.args[0], values, known)
+        if a is None:
+            return None
+        sizes, val = a
+        if type(val).__name__ == 'sfixba':
+            return (sizes[0] + 1, sizes[1]), val
+        return a
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        a = _expr_sizes(node.operand, values, known)
+        if a is None:
+            return None
+        sizes, val = a
+        if type(val).__name__ == 'sfixba':
+            return (sizes[0] + 1, sizes[1]), val
+        return a
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):
+        a = _expr_sizes(node.left, values, known)
+        b = _expr_sizes(node.right, values, known)
+        if a is None or b is None:
+            return None
+        (sa, va), (sb, vb) = a, b
+        if type(va) is not type(vb) or len(sa) != len(sb):
+            return None
+        kind = type(va).__name__
+        if kind == 'sfixba':
+            return (width_max(sa[0], sb[0]) + 1, width_min(sa[1], sb[1])), va
+        if kind in ('uintba', 'sintba') and len(sa) == 1:
+            return (width_max(sa[0], sb[0]),), va
+        return None
+    return _operand(node, values, known)
+
+
 def body_widths(func, values, generics):
     """The widths of the signals a block body declares, as expressions.
 
     For each top-level 'name = Signal(<ctor>)' or
     'name = [Signal(<ctor>) for ...]' of the body of func, the symbolic
-    size tuple, kept only when it uses a generic and gives the size of the
-    real signal values[name].
+    size tuple, kept only when it uses a generic (or a port) and gives the
+    size of the real signal values[name]. Signal(<expression>) of signals
+    with registered sizes (copies, list elements, + - abs) is read too,
+    with the sizes found so far in the body.
     """
     result = {}
+    known = {}
     for stmt in _function_body(func):
         if not (isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and
                 isinstance(stmt.targets[0], ast.Name)):
@@ -368,12 +444,12 @@ def body_widths(func, values, generics):
         name = stmt.targets[0].id
         value = stmt.value
         if isinstance(value, ast.ListComp):
-            sizes = _signal_sizes(value.elt, values, generics)
+            sizes = _signal_body_sizes(value.elt, values, generics, known)
             objs = values.get(name)
             if sizes is None or not isinstance(objs, list) or not objs:
                 continue
         else:
-            sizes = _signal_sizes(value, values, generics)
+            sizes = _signal_body_sizes(value, values, generics, known)
             if sizes is None or name not in values:
                 continue
             objs = [values[name]]
@@ -382,7 +458,20 @@ def body_widths(func, values, generics):
         if all(_real_sizes(o, sizes) == tuple(int(s) for s in sizes)
                for o in objs):
             result[name] = sizes
+            for o in objs:
+                known[id(o)] = (o, sizes)
     return result
+
+
+def _signal_body_sizes(node, values, generics, known):
+    """Sizes of Signal(<ctor>) or Signal(<expression of signals>)."""
+    sizes = _signal_sizes(node, values, generics)
+    if sizes is None and _call_name(node) == 'Signal' and \
+            len(node.args) == 1:
+        found = _expr_sizes(node.args[0], values, known)
+        if found is not None:
+            sizes = tuple(found[0])
+    return sizes
 
 
 def _copied_sizes(node, values):
@@ -494,12 +583,30 @@ _registry = {}
 _current = None
 
 
+_open_lists = {}
+
+
 def reset_widths():
     """Forget all registered widths and calls (start of a conversion)."""
     global _current
     _registry.clear()
     _calls.clear()
+    _open_lists.clear()
     _current = None
+
+
+def mark_open_list(lst):
+    """The array type of lst has an open element: a child port takes it.
+
+    Its type must be the same in every entity that uses the list, so the
+    parent declares it with the open-element type too.
+    """
+    _open_lists[id(lst)] = lst
+
+
+def is_open_list(lst):
+    entry = _open_lists.get(id(lst))
+    return entry is not None and entry is lst
 
 
 def set_width(owner, sig, sizes):
@@ -583,6 +690,22 @@ def port_sizes(sig):
     if n <= 0:
         return None
     return (_Width(n, _token(sig, 'W', n), {PORT}),)
+
+
+def port_token_names(ports):
+    """id(signal) -> the VHDL name its tokens resolve to, for ports.
+
+    A list port gives its elements: name'element.
+    """
+    names = {}
+    for p in ports:
+        sig = getattr(p, 'signal', None)
+        if sig is None:
+            continue
+        names[id(sig)] = p.name
+        for el in getattr(sig, 'mem', None) or ():
+            names[id(el)] = p.name + "'element"
+    return names
 
 
 def resolve_port_tokens(text, port_names):

@@ -60,8 +60,9 @@ from .._misc import downrange
 from .._modbv import modbv
 from ._widths import (_Width, _WidthGeneric, _is_int, attr_width, body_calls,
                       body_interface_widths, body_widths,
-                      generic_names, get_calls, get_width, match_call,
-                      names_of, owner_widths, port_sizes, reset_widths,
+                      generic_names, get_calls, get_width, is_open_list,
+                      mark_open_list, match_call, names_of, owner_widths,
+                      port_sizes, port_token_names, reset_widths,
                       resolve_port_tokens, set_calls, set_width, use_widths,
                       vhdl)
 from .._resolverefs import _suffixer
@@ -249,6 +250,19 @@ def _portSignals(objs, depth=2):
         elif depth > 0 and hasattr(obj, '__dict__') and \
                 not isinstance(obj, type) and not callable(obj):
             result += _portSignals(vars(obj).values(), depth - 1)
+    return result
+
+
+def _portLists(objs, depth=2):
+    """The lists of signals in objs and in their attributes (interfaces)."""
+    result = []
+    for obj in objs:
+        if isinstance(obj, list):
+            if obj and all(isinstance(o, _Signal) for o in obj):
+                result.append(obj)
+        elif depth > 0 and hasattr(obj, '__dict__') and \
+                not isinstance(obj, type) and not callable(obj):
+            result += _portLists(vars(obj).values(), depth - 1)
     return result
 
 
@@ -887,9 +901,22 @@ class _GenerateHierarchy:
             sizes = port_sizes(sig)
             if sizes is not None:
                 set_width(p_entity, sig, sizes)
-        if not generics:
-            return
-        set_calls(p_entity, body_calls(p_entity.func, values, generics))
+        # A list port has an open element: its elements' widths are
+        # port'element attributes, and every entity declares the list with
+        # the same open-element type.
+        for lst in _portLists([values[n] for n in info.args]):
+            if getattr(lst[0], '_type', None) in converted:
+                continue
+            sizes = [port_sizes(sig) for sig in lst]
+            if any(s is None for s in sizes) or \
+                    len({tuple(int(x) for x in s) for s in sizes}) != 1:
+                continue
+            # One token for all the elements: they all are port'element.
+            for sig in lst:
+                set_width(p_entity, sig, sizes[0])
+            mark_open_list(lst)
+        if generics:
+            set_calls(p_entity, body_calls(p_entity.func, values, generics))
         for name, sizes in body_widths(p_entity.func, values,
                                        generics).items():
             obj = values[name]
@@ -898,6 +925,8 @@ class _GenerateHierarchy:
                 continue
             for sig in (obj if isinstance(obj, list) else [obj]):
                 set_width(p_entity, sig, sizes)
+        if not generics:
+            return
         for sig, sizes in body_interface_widths(p_entity.func, values,
                                                 generics):
             set_width(p_entity, sig, sizes)
@@ -1617,8 +1646,7 @@ class _ToVHDLConvertor:
 
             text = resolve_port_tokens(
                 sfile.getvalue(),
-                {id(p.signal): p.name for p in entity.ports_dict.values()
-                 if getattr(p, 'signal', None) is not None})
+                port_token_names(entity.ports_dict.values()))
             key = (signature.name, text)
             if key in text_names:
                 entity.vhdl_name = text_names[key]
@@ -1881,6 +1909,11 @@ def _writePort(f, port, entity=True, open_port=False):
     # make sure signal name is equal to its port name
     if isinstance(port.vhd_type, (vhd_array, vhd_enum)):
         port_type = port.vhd_type.toStr(False)
+        # A port of an entity whose ports keep their ranges (the top one)
+        # gives the element range of an open-element array.
+        if isinstance(port.vhd_type, vhd_array) and \
+                port.vhd_type.open_element and not open_port:
+            port_type = port.vhd_type.subtype()
     else:
         port_type = port.vhd_type.toStr(True)
     # An unconstrained port (sub-entity with generics) has no default value:
@@ -5224,12 +5257,13 @@ class vhd_sfixed(vhd_type):
 
 
 class vhd_array:
-    def __init__(self, length, tipe):
-        # An element of symbolic width (generics) gives an array type with
-        # an open element, shared by every width (VHDL-2008); its signals
-        # give the element range (see subtype).
+    def __init__(self, length, tipe, open_list=False):
+        # An element of symbolic width (generics), or a list a child takes
+        # as an open-element port, gives an array type with an open
+        # element, shared by every width (VHDL-2008); its signals give the
+        # element range (see subtype).
         self.open_element = isinstance(tipe, (vhd_vector, vhd_sfixed)) and \
-            bool(names_of(tipe.size))
+            (bool(names_of(tipe.size)) or open_list)
         if self.open_element:
             self._name = "t_array_%s_%s" % (length, tipe.toStr(False))
         else:
@@ -5359,7 +5393,8 @@ def inferVhdlObj(obj):
     elif issubclass(vhd, (vhd_int, vhd_real)):
         vhd = vhd()
     elif issubclass(vhd, vhd_array):
-        vhd = vhd(obj.depth, inferVhdlObj(obj.elObj))
+        vhd = vhd(obj.depth, inferVhdlObj(obj.elObj),
+                  is_open_list(getattr(obj, 'mem', None)))
     elif issubclass(vhd, vhd_slice):
         vhd = vhd(obj.start, obj.stop)
     else:
