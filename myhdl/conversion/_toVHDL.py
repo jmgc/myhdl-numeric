@@ -240,6 +240,13 @@ def make_correct_identifier(name: str, suffix: str) -> str:
     return new_name
 
 
+def _isIntbv(obj):
+    """Whether obj is an intbv (or modbv), or a signal of one."""
+    if isinstance(obj, _Signal):
+        obj = obj._val
+    return isinstance(obj, intbv)
+
+
 def _keepsRange(sig):
     """Whether a port with actual sig keeps its index range.
 
@@ -3656,7 +3663,8 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                         s = node.vhdOri.literal(obj)
                         s = "%s%s%s" % (pre, s, suf)
                 else:
-                    s = str(obj)
+                    # the value, in decimal (str(intbv) is hex)
+                    s = str(obj._val) if isinstance(obj, intbv) else str(obj)
                     s = "%s%s%s" % (pre, s, suf)
             elif isinstance(obj, _Signal):
                 n = str(obj)
@@ -3712,19 +3720,29 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 else:
                     a = node.args[argnr]
                     argnr += 1
+                    hexa = False
                     if s.conv is int:
                         a.vhd = vhd_int()
                     else:
-                        # if isinstance(a.vhdOri, vhd_vector):
-                        #    a.vhd = vhd_int()
                         if isinstance(a.vhdOri, vhd_std_logic):
                             a.vhd = vhd_boolean()
                         elif isinstance(a.vhdOri, vhd_enum):
                             a.vhd = vhd_string()
+                        elif isinstance(a.vhdOri, vhd_vector) and \
+                                _isIntbv(a.obj):
+                            # str(intbv) is hex: print the bits as unsigned
+                            # hex, as Verilog's %h (numeric's bitarray
+                            # types print their bits, as str() does)
+                            hexa = True
+                            a.vhd = vhd_unsigned(a.vhdOri.size)
                     self.write("write(print, ")
+                    if hexa:
+                        self.write("to_hstring(")
                     self.context = _context.PRINT
                     self.visit(a)
                     self.context = None
+                    if hexa:
+                        self.write(")")
                     if s.justified == 'LEFT':
                         self.write(", justified=>LEFT")
                     if s.width:

@@ -463,7 +463,18 @@ class intbv:
 
     # representation
     def __str__(self):
-        return str(self._val)
+        # hex, zero-padded to the bit width, as upstream MyHDL: it matches
+        # Verilog's %h and VHDL's to_hstring, and long VHDL vectors
+        v = int(self._val)
+        nrbits = self._nrbits
+        if nrbits:
+            # negative values without minus sign, as Verilog $display
+            if v < 0:
+                v = 2 ** nrbits + v
+            w = (nrbits - 1) // 4 + 1
+            return "{:0{w}x}".format(v, w=w)
+        else:
+            return "{:x}".format(v)
 
     def __repr__(self):
         return "intbv(" + repr(self._val) + ")"

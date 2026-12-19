@@ -1368,7 +1368,12 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 s = n
             elif isinstance(obj, _Signal):
                 addSignBit = isMixedExpr
-                s = str(obj)
+                # an unnamed signal gives its value, in decimal
+                # (str(intbv) is hex)
+                if obj._name is None and isinstance(obj._val, intbv):
+                    s = str(obj._val._val)
+                else:
+                    s = str(obj)
             elif _isMem(obj):
                 m = _getMemInfo(obj)
                 assert m.name
