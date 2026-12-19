@@ -47,6 +47,7 @@ from ..conversion._misc import _error, _access, _kind, \
 from .._extractHierarchy import _isMem, _getMemInfo, _UserCode
 from .._Signal import _Signal, _WaiterList
 from .._ShadowSignal import _ShadowSignal, _SliceSignal, _TristateDriver
+from ._widths import set_current_width, value_widths
 from .._util import _isTupleOfInts, _flatten, _makeAST, _isTupleOfFloats, _isTupleOfBitArray
 from .._resolverefs import _AttrRefTransformer
 from ..numeric._conversion import numeric_functions_dict, \
@@ -159,7 +160,13 @@ def _analyzeMems(memlist, hdl):
                 raise ConversionError(_error.InconsistentBitWidth, s._name)
 
 
-def _analyzeGens(top, absnames):
+def _analyzeGens(top, absnames, generics=None):
+    """Analyze the generators of top.
+
+    generics maps the block's integer arguments to their VHDL generic names
+    (toVHDL.use_generics); the widths of variables built from them are
+    registered as expressions (see _widths).
+    """
     genlist = []
     for g in top:
         if isinstance(g, _UserCode):
@@ -181,6 +188,7 @@ def _analyzeGens(top, absnames):
                     if isinstance(obj, (intbv, bitarray)):
                         tree.nonlocaldict[n] = obj
             tree.name = absnames.get(id(g), str(_Label("BLOCK"))).upper()
+            tree.width_generics = generics or {}
             v = _AttrRefTransformer(tree)
             v.visit(tree)
             v = _FirstPassVisitor(tree)
@@ -202,6 +210,7 @@ def _analyzeGens(top, absnames):
             tree.callstack = []
             tree.enumTypes = set()
             tree.name = absnames.get(id(g), str(_Label("BLOCK"))).upper()
+            tree.width_generics = generics or {}
             v = _AttrRefTransformer(tree)
             v.visit(tree)
             v = _FirstPassVisitor(tree)
@@ -774,6 +783,10 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                     self.raiseError(node, _error.NrBitsMismatch, n)
             else:
                 self.tree.vardict[n] = obj
+                sizes = value_widths(value, obj, self.tree.symdict,
+                                     getattr(self.tree, 'width_generics', {}))
+                if sizes is not None:
+                    set_current_width(obj, sizes)
         else:
             self.visit(value)
 
@@ -801,6 +814,10 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         argsAreInputs = True
         if type(f) is type and issubclass(f, (intbv, bitarray)):
             node.obj = self.getVal(node)
+            sizes = value_widths(node, node.obj, self.tree.symdict,
+                                 getattr(self.tree, 'width_generics', {}))
+            if sizes is not None:
+                set_current_width(node.obj, sizes)
         elif f in numeric_functions_dict:
             # Add the object as the first argument.
             node.obj = self.getVal(node)

@@ -29,6 +29,7 @@ import ast
 import inspect
 import math
 import os
+import re
 import string
 import sys
 import warnings
@@ -57,6 +58,13 @@ from .._instance import _Instantiator
 from .._intbv import intbv
 from .._misc import downrange
 from .._modbv import modbv
+from ._widths import (_Width, _WidthGeneric, _is_int, attr_width, body_calls,
+                      body_interface_widths, body_widths,
+                      generic_names, get_calls, get_width, is_open_list,
+                      mark_open_list, match_call, names_of, owner_widths,
+                      port_sizes, port_token_names, reset_widths,
+                      resolve_port_tokens, set_calls, set_width, use_widths,
+                      vhdl)
 from .._resolverefs import _suffixer
 from .._simulator import now, _simulator
 from .._util import _isTupleOfInts, _isTupleOfFloats, _isTupleOfBitArray
@@ -224,8 +232,45 @@ def make_correct_identifier(name: str, suffix: str) -> str:
     return new_name
 
 
+def _keepsRange(sig):
+    """Whether a port with actual sig keeps its index range.
+
+    An unconstrained port takes the range of its actual: a slice sig(h, l)
+    with l != 0 would not index from 0.
+    """
+    return isinstance(sig, _SliceSignal) and sig._right not in (None, 0)
+
+
+def _portSignals(objs, depth=2):
+    """The signals in objs and in their attributes (interfaces)."""
+    result = []
+    for obj in objs:
+        if isinstance(obj, _Signal):
+            result.append(obj)
+        elif depth > 0 and hasattr(obj, '__dict__') and \
+                not isinstance(obj, type) and not callable(obj):
+            result += _portSignals(vars(obj).values(), depth - 1)
+    return result
+
+
+def _portLists(objs, depth=2):
+    """The lists of signals in objs and in their attributes (interfaces)."""
+    result = []
+    for obj in objs:
+        if isinstance(obj, list):
+            if obj and all(isinstance(o, _Signal) for o in obj):
+                result.append(obj)
+        elif depth > 0 and hasattr(obj, '__dict__') and \
+                not isinstance(obj, type) and not callable(obj):
+            result += _portLists(vars(obj).values(), depth - 1)
+    return result
+
+
 class _GenerateHierarchy:
-    def __init__(self):
+    def __init__(self, use_generics=False):
+        self.use_generics = use_generics
+        # id(p_entity) -> {python argument name: generic name}
+        self.width_generics = {}
         self.entities_list = []
         self.mem_types = {}
         self.enum_types = {}
@@ -242,10 +287,21 @@ class _GenerateHierarchy:
         p_offsprings_dict = {}
         p_v_entity_dict = {}
         entity_list = self._flatten(h.hierarchy[:])
+        self.std_logic_ports = stdLogicPorts
+        # Lists of signals given to an instance as a port: their element
+        # type must be the same in the parent and the child.
+        self.port_lists = set()
+        for inst in entity_list:
+            info = inspect.getargvalues(inst.frame)
+            for n in info.args:
+                v = info.locals.get(n)
+                if isinstance(v, list):
+                    self.port_lists.add(id(v))
         self.userCodeMap = h.userCodeMap
         absnames = h.names
 
         entity_names_dict = dict()
+        reset_widths()
 
         # Search the associated entities (components)
         for idx, p_entity in enumerate(entity_list):
@@ -330,7 +386,9 @@ class _GenerateHierarchy:
             self._check_generators(p_entity_obj)
             # Number the generated labels per entity.
             _Label.reset()
-            gen_list = _analyzeGens(p_entity_obj, absnames)
+            self._registerWidths(p_entity)
+            gen_list = _analyzeGens(p_entity_obj, absnames,
+                                    self.width_generics.get(id(p_entity)))
 
             self._analyzeEnums(gen_list)
 
@@ -816,6 +874,63 @@ class _GenerateHierarchy:
                 sig._driven = "wire"
                 sig._assign._read = True
 
+    def _registerWidths(self, p_entity):
+        """Register the widths p_entity's body declares, as expressions.
+
+        Only for sub-entities with use_generics: the integer arguments of the
+        block become generics, and the widths of the signals its body
+        declares are written in terms of them. Makes p_entity the entity
+        whose widths inferVhdlObj uses.
+        """
+        use_widths(p_entity)
+        if not self.use_generics or p_entity.level <= 1:
+            return
+        info = inspect.getargvalues(p_entity.frame)
+        values = info.locals
+        taken = [n for n in values if n not in info.args]
+        generics = generic_names(info.args, values, taken)
+        self.width_generics[id(p_entity)] = generics
+        # The ports are unconstrained: their widths are their attributes.
+        # Ports converted to std_logic_vector (std_logic_ports) keep their
+        # index range, and so their widths.
+        converted = (intbv, bitarray, uintba, sintba, sfixba) \
+            if getattr(self, 'std_logic_ports', False) else ()
+        for sig in _portSignals([values[n] for n in info.args]):
+            if getattr(sig, '_type', None) in converted or _keepsRange(sig):
+                continue
+            sizes = port_sizes(sig)
+            if sizes is not None:
+                set_width(p_entity, sig, sizes)
+        # A list port has an open element: its elements' widths are
+        # port'element attributes, and every entity declares the list with
+        # the same open-element type.
+        for lst in _portLists([values[n] for n in info.args]):
+            if getattr(lst[0], '_type', None) in converted:
+                continue
+            sizes = [port_sizes(sig) for sig in lst]
+            if any(s is None for s in sizes) or \
+                    len({tuple(int(x) for x in s) for s in sizes}) != 1:
+                continue
+            # One token for all the elements: they all are port'element.
+            for sig in lst:
+                set_width(p_entity, sig, sizes[0])
+            mark_open_list(lst)
+        if generics:
+            set_calls(p_entity, body_calls(p_entity.func, values, generics))
+        for name, sizes in body_widths(p_entity.func, values,
+                                       generics).items():
+            obj = values[name]
+            if isinstance(obj, list) and \
+                    id(obj) in getattr(self, 'port_lists', ()):
+                continue
+            for sig in (obj if isinstance(obj, list) else [obj]):
+                set_width(p_entity, sig, sizes)
+        if not generics:
+            return
+        for sig, sizes in body_interface_widths(p_entity.func, values,
+                                                generics):
+            set_width(p_entity, sig, sizes)
+
     def _check_generators(self, generator_list):
         for generator in generator_list:
             if not isinstance(generator, (GeneratorType, _Instantiator,
@@ -1146,6 +1261,8 @@ class vhd_entity:
         self.signature = None
         self.vhdl_name = name
         self.generics = []
+        # Sub-entities with use_generics have unconstrained ports.
+        self.open_ports = False
         self.ports_list = ports_list
         self.ports_dict = ports_dict
         self.instance = instance
@@ -1447,7 +1564,7 @@ class _ToVHDLConvertor:
 
         stdLogicPorts = self.std_logic_ports
 
-        genHier = _GenerateHierarchy()
+        genHier = _GenerateHierarchy(self.use_generics)
         hierarchy = genHier(h, stdLogicPorts)
 
         lib = self.library
@@ -1477,6 +1594,7 @@ class _ToVHDLConvertor:
         for entity, p_entity in hierarchy.entities_list:
             sfile = StringIO()
             _genUniqueSuffix.reset()
+            use_widths(p_entity)
 
             if len(entity.ports_list) == 0 and entity.level > 1:
                 raise ToVHDLWarning("Entity without ports: %s" %
@@ -1499,13 +1617,18 @@ class _ToVHDLConvertor:
             _convertGens(entity.architecture, gfile)
             signature = _EntitySignature.fromEntityFrame(entity, p_entity.frame)
             entity.signature = signature
-            entity.generics = _entityGenerics(entity, self.use_generics)
+            entity.generics = _entityGenerics(
+                entity, self.use_generics, p_entity,
+                hierarchy.width_generics.get(id(p_entity), {}))
+            entity.open_ports = self.use_generics and entity.level > 1
 
             _writeEntityHeader(sfile, entity, doc, _ENTITY_NAME)
             _writeFuncDecls(sfile)
             _writeCompDecls(sfile, entity, lib)
             _writeUserCompDecls(sfile, compDecls)
             _writeSigDecls(sfile, entity.architecture)
+            for dummy, tipe in _openOutputSignals(entity):
+                sfile.write(f"    signal {dummy}: {tipe};\n")
             # Write the constans declarations.
             _writeConstants(sfile, entity.architecture, entity.generics)
 
@@ -1521,10 +1644,13 @@ class _ToVHDLConvertor:
 
             sfile.write("\n")
 
-            text = sfile.getvalue()
+            text = resolve_port_tokens(
+                sfile.getvalue(),
+                port_token_names(entity.ports_dict.values()))
             key = (signature.name, text)
             if key in text_names:
                 entity.vhdl_name = text_names[key]
+                self.instance_entity[entity.name] = entity.vhdl_name
                 continue
 
             entity_name = signature.name
@@ -1770,7 +1896,7 @@ def _writeEntityHeader(f, entity, doc, entity_name):
             p.init_signals = entity.init_signals
             f.write("%s" % c)
             c = ';'
-            _writePort(f, p, entity=True)
+            _writePort(f, p, entity=True, open_port=entity.open_ports)
         f.write("\n    );\n")
     print(f"end entity {entity_name};", file=f)
     print(doc, file=f)
@@ -1779,13 +1905,28 @@ def _writeEntityHeader(f, entity, doc, entity_name):
     print(file=f)
 
 
-def _writePort(f, port, entity=True):
+def _writePort(f, port, entity=True, open_port=False):
     # change name to convert to std_logic, or
     # make sure signal name is equal to its port name
     if isinstance(port.vhd_type, (vhd_array, vhd_enum)):
         port_type = port.vhd_type.toStr(False)
+        # A port of an entity whose ports keep their ranges (the top one)
+        # gives the element range of an open-element array.
+        if isinstance(port.vhd_type, vhd_array) and \
+                port.vhd_type.open_element and not open_port:
+            port_type = port.vhd_type.subtype()
     else:
         port_type = port.vhd_type.toStr(True)
+    # An unconstrained port (sub-entity with generics) has no default value:
+    # VHDL cannot give one without the index range.
+    open_port = open_port and not port.convert and \
+        isinstance(port.vhd_type, (vhd_vector, vhd_sfixed))
+    # An unconstrained port takes the range of its actual: a slice sig(h, l)
+    # with l != 0 would not index from 0, so its port keeps its range.
+    if open_port and _keepsRange(port.signal):
+        open_port = False
+    if open_port:
+        port_type = port.vhd_type.toStr(False)
 
     if port.convert:
         if isinstance(port.vhd_type, (vhd_array, vhd_enum)):
@@ -1801,7 +1942,7 @@ def _writePort(f, port, entity=True):
             port_type = "std_logic_vector(%d downto 0)" % (len(port.vhd_type) - 1)
 
     if port.direction == "in" or port.internal is None or (not port.init_signals) or isinstance(port.vhd_type,
-                                                                                                vhd_array):
+                                                                                                vhd_array) or open_port:
         f.write("\n        %s: %s %s" % (port.name,
                                          port.direction,
                                          port_type))
@@ -1862,15 +2003,56 @@ def _writeFuncDecls(f):
 _ENTITY_NAME = "MYHDL_ENTITY_NAME_PLACEHOLDER"
 
 
-def _entityGenerics(entity, use_generics):
-    """The constants of entity that are written as generics.
+def _entityGenerics(entity, use_generics, p_entity=None, width_names=None):
+    """The constants and width arguments of entity written as generics.
 
     Only sub-entities have generics (the top level has no instance to give
-    their values), and only when use_generics is set.
+    their values), and only when use_generics is set. width_names maps the
+    block's integer arguments to their generic names; those used by the
+    registered widths of p_entity are generics, and a constant of the same
+    name is written once, as the width generic.
     """
     if not use_generics or entity.level <= 1:
         return []
-    return _usedConstants(entity.architecture)
+    generics = []
+    if p_entity is not None and width_names:
+        used = names_of(owner_widths(p_entity))
+        values = inspect.getargvalues(p_entity.frame).locals
+        for component in entity.architecture.components.values():
+            used |= names_of(list(
+                _componentGenericValues(entity, component).values()))
+        for arg, name in width_names.items():
+            if name in used:
+                generics.append(_WidthGeneric(name, int(values[arg]), arg))
+    names = {g.name for g in generics}
+    generics += [c for c in _usedConstants(entity.architecture)
+                 if c.name not in names]
+    generics.sort(key=lambda x: x.name)
+    return generics
+
+
+def _componentGenericValues(entity, component):
+    """The values of the width generics of a component instance of entity.
+
+    A value is an expression of entity's generics (WIDTH + 1) when the call
+    in entity's body that created the instance gives it as one, else the
+    number.
+    """
+    child = component.entity
+    values = {g.name: g.value for g in child.generics
+              if isinstance(g, _WidthGeneric)}
+    calls = get_calls(entity.instance)
+    if not values or not calls:
+        return values
+    frame_values = inspect.getargvalues(child.instance.frame).locals
+    bound = match_call(calls, child.instance.func, frame_values)
+    if bound is None:
+        return values
+    for g in child.generics:
+        if isinstance(g, _WidthGeneric) and \
+                isinstance(bound.get(g.arg), _Width):
+            values[g.name] = bound[g.arg]
+    return values
 
 
 def _usedConstants(architecture):
@@ -1888,6 +2070,8 @@ def _usedConstants(architecture):
 
 
 def _constantType(c):
+    if isinstance(c, _WidthGeneric):
+        return "integer"
     if isinstance(c.value, _RomInfo):
         return c.vhd_type.toStr(False)
     if isinstance(c.vhd_type, vhd_vector):
@@ -1897,6 +2081,8 @@ def _constantType(c):
 
 def _constantValue(c, column, architecture):
     """VHDL literal of constant c; a ROM aggregate is aligned at column."""
+    if isinstance(c, _WidthGeneric):
+        return str(c.value)
     if not isinstance(c.value, _RomInfo):
         return c.vhd_type.literal(c.value.value)
     items = []
@@ -1955,7 +2141,7 @@ def _writeSigDecls(f, architecture):
             raise ToVHDLError(f"Invalid signal identifier {signal.name} in entity {architecture.entity.name}")
 
         if isinstance(signal.vhd_type, vhd_array):
-            print(f"    signal {signal.name}: {signal.vhd_type.toStr(False)};",
+            print(f"    signal {signal.name}: {signal.vhd_type.subtype()};",
                   file=f)
         elif signal.internal is not None and architecture.init_signals:
             if isinstance(signal.vhd_type, vhd_enum):
@@ -2003,7 +2189,7 @@ def _writeCompDecls(f, entity, lib):
             p.init_signals = entity.init_signals
             f.write(f"{c}")
             c = ';'
-            _writePort(f, p, False)
+            _writePort(f, p, False, open_port=component.entity.open_ports)
         f.write("\n        );\n")
         f.write("    end component;\n\n")
         f.write(f"    for all : {entity_name}\n"
@@ -2041,6 +2227,31 @@ def _writeSignalConversions(f, architecture):
         print(file=f)
 
 
+def _openOutputSignals(entity):
+    """Signals for the unconnected outputs of unconstrained component ports.
+
+    VHDL needs an actual for an unconstrained port, so such an output is
+    connected to a signal of its width instead of 'open'. Returns
+    (name, type) of the signals to declare, and maps the ports to them.
+    """
+    result = []
+    for unit_name, component in entity.architecture.components.items():
+        child = component.entity
+        if not child.open_ports:
+            continue
+        for port_name in child.ports_list:
+            port = child.ports_dict[port_name]
+            if port.convert or \
+                    not isinstance(port.vhd_type, (vhd_vector, vhd_sfixed)) or \
+                    component.ports_signals_dict.get(port_name) != "open":
+                continue
+            dummy = make_correct_identifier(
+                "open_%s_%s" % (unit_name, port.name), 'sig')
+            component.ports_signals_dict[port_name] = dummy
+            result.append((dummy, port.vhd_type.toStr(True)))
+    return result
+
+
 def _writeCompUnits(f, entity):
     first = False
     for unit_name in entity.architecture.components:
@@ -2055,11 +2266,15 @@ def _writeCompUnits(f, entity):
             if component.entity.generics:
                 f.write("        generic map (")
                 c = ''
+                width_values = _componentGenericValues(entity, component)
                 for g in component.entity.generics:
                     head = "%s => " % g.name
                     f.write(c + head)
-                    f.write(_constantValue(g, 21 + len(head),
-                                           component.entity.architecture))
+                    if g.name in width_values:
+                        f.write(vhdl(width_values[g.name]))
+                    else:
+                        f.write(_constantValue(g, 21 + len(head),
+                                               component.entity.architecture))
                     c = ",\n                     "
                 f.write("\n                     )\n")
             f.write("        port map (")
@@ -2301,11 +2516,11 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 pre, suf = "to_real(", ")"
         elif isinstance(vhd, vhd_unsigned):
             if isinstance(ori, vhd_unsigned):
-                if vhd.size != ori.size:
+                if _sizeDiffers(vhd.size, ori.size):
                     if vhd.trunc or ori.trunc:
-                        pre, suf = "resize(", ", %s)" % vhd.size
+                        pre, suf = "resize(", ", %s)" % vhdl(vhd.size)
                     else:
-                        pre, suf = "c_u2u(", ", %s)" % vhd.size
+                        pre, suf = "c_u2u(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_signed):
                 # note the order of resizing and casting here (otherwise bug!)
                 if vhd.size == ori.size:
@@ -2315,12 +2530,12 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                     # taking out the sign, which is the standard methodology
                     # in VHDL. Other option could be to use slices, but the
                     # results are equivalent, and this is more easy to read.
-                    pre, suf = "c_s2u(", ", %s)" % vhd.size
+                    pre, suf = "c_s2u(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_sfixed):
                 if vhd.trunc or ori.trunc:
-                    pre, suf = "t_f2u(", ", %s)" % vhd.size
+                    pre, suf = "t_f2u(", ", %s)" % vhdl(vhd.size)
                 else:
-                    pre, suf = "c_f2u(", ", %s)" % vhd.size
+                    pre, suf = "c_f2u(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_vector):
                 if vhd.size == ori.size:
                     pre, suf = "unsigned(", ")"
@@ -2329,25 +2544,25 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 else:
                     self.raiseError(node, _error.InconsistentType, f"Vector size mismatch {vhd.size} != {ori.size}")
             elif isinstance(ori, vhd_std_logic):
-                pre, suf = "c_l2u(", ", %s)" % vhd.size
+                pre, suf = "c_l2u(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_nat):
-                pre, suf = "c_n2u(", ", %s)" % vhd.size
+                pre, suf = "c_n2u(", ", %s)" % vhdl(vhd.size)
             else:
-                pre, suf = "c_i2u(", ", %s)" % vhd.size
+                pre, suf = "c_i2u(", ", %s)" % vhdl(vhd.size)
         elif isinstance(vhd, vhd_signed):
             if isinstance(ori, vhd_signed):
-                if ori.size != vhd.size:
-                    pre, suf = "c_s2s(", ", %s)" % vhd.size
+                if _sizeDiffers(ori.size, vhd.size):
+                    pre, suf = "c_s2s(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_unsigned):
-                if vhd.size != ori.size:
-                    pre, suf = "c_u2s(", ", %s)" % vhd.size
+                if _sizeDiffers(vhd.size, ori.size):
+                    pre, suf = "c_u2s(", ", %s)" % vhdl(vhd.size)
                 else:
                     pre, suf = "signed(", ")"
             elif isinstance(ori, vhd_sfixed):
                 if vhd.trunc or ori.trunc:
-                    pre, suf = "t_f2s(", ", %s)" % vhd.size
+                    pre, suf = "t_f2s(", ", %s)" % vhdl(vhd.size)
                 else:
-                    pre, suf = "c_f2s(", ", %s)" % vhd.size
+                    pre, suf = "c_f2s(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_vector):
                 if vhd.size == ori.size:
                     pre, suf = "signed(", ")"
@@ -2356,34 +2571,34 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 else:
                     self.raiseError(node, _error.InconsistentType, f"Vector size mismatch {vhd.size} != {ori.size}")
             elif isinstance(ori, vhd_std_logic):
-                pre, suf = "c_l2s(", ", %s)" % vhd.size
+                pre, suf = "c_l2s(", ", %s)" % vhdl(vhd.size)
             else:
-                pre, suf = "c_i2s(", ", %s)" % vhd.size
+                pre, suf = "c_i2s(", ", %s)" % vhdl(vhd.size)
         elif isinstance(vhd, vhd_sfixed):
             if isinstance(ori, vhd_sfixed):
-                if (vhd.size[0] != ori.size[0]) or \
-                        (vhd.size[1] != ori.size[1]):
+                if _sizeDiffers(vhd.size[0], ori.size[0]) or \
+                        _sizeDiffers(vhd.size[1], ori.size[1]):
                     if vhd.trunc or ori.trunc:
                         pre, suf = "t_f2f(", ", %s, %s)" % \
-                                             (vhd.size[0], vhd.size[1])
+                                             (vhdl(vhd.size[0]), vhdl(vhd.size[1]))
                     else:
                         pre, suf = "c_f2f(", ", %s, %s, %s, %s)" % \
-                                             (vhd.size[0], vhd.size[1],
+                                             (vhdl(vhd.size[0]), vhdl(vhd.size[1]),
                                               vhd.overflow, vhd.rounding)
             elif isinstance(ori, vhd_unsigned):
                 if vhd.trunc or ori.trunc:
                     pre, suf = "t_u2f(", ", %s, %s)" % \
-                                         (vhd.size[0], vhd.size[1])
+                                         (vhdl(vhd.size[0]), vhdl(vhd.size[1]))
                 else:
                     pre, suf = "c_u2f(", ", %s, %s, %s, %s)" % \
-                                         (vhd.size[0], vhd.size[1], vhd.overflow, vhd.rounding)
+                                         (vhdl(vhd.size[0]), vhdl(vhd.size[1]), vhd.overflow, vhd.rounding)
             elif isinstance(ori, vhd_signed):
                 if vhd.trunc or ori.trunc:
-                    pre, suf = "t_s2f(", ", %s, %s)" % (vhd.size[0],
-                                                        vhd.size[1])
+                    pre, suf = "t_s2f(", ", %s, %s)" % (vhdl(vhd.size[0]),
+                                                        vhdl(vhd.size[1]))
                 else:
                     pre, suf = "c_s2f(", ", %s, %s, %s, %s)" % \
-                                         (vhd.size[0], vhd.size[1], vhd.overflow, vhd.rounding)
+                                         (vhdl(vhd.size[0]), vhdl(vhd.size[1]), vhd.overflow, vhd.rounding)
             elif isinstance(ori, vhd_vector):
                 if vhd.size[0] + 1 == ori.size and vhd.size[1] == 0:
                     pre, suf = "sfixed(", ")"
@@ -2391,32 +2606,32 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                     self.raiseError(node, _error.InconsistentType,
                                     f"Vector size mismatch {vhd.size[0] + 1} != {ori.size} or {vhd.size[1]} != 0")
             elif isinstance(ori, vhd_std_logic):
-                pre, suf = "c_l2f(", ", %s, %s)" % (vhd.size[0],
-                                                    vhd.size[1])
+                pre, suf = "c_l2f(", ", %s, %s)" % (vhdl(vhd.size[0]),
+                                                    vhdl(vhd.size[1]))
             elif isinstance(ori, vhd_string):
                 pre, suf = "c_str2f(", ", %s, %s)" % \
-                                       (vhd.size[0], vhd.size[1])
+                                       (vhdl(vhd.size[0]), vhdl(vhd.size[1]))
             elif isinstance(ori, vhd_real):
-                pre, suf = "to_sfixed(", ", %s, %s)" % (vhd.size[0],
-                                                        vhd.size[1])
+                pre, suf = "to_sfixed(", ", %s, %s)" % (vhdl(vhd.size[0]),
+                                                        vhdl(vhd.size[1]))
             else:
                 if vhd.trunc or ori.trunc:
-                    pre, suf = "t_i2f(", ", %s, %s)" % (vhd.size[0],
-                                                        vhd.size[1])
+                    pre, suf = "t_i2f(", ", %s, %s)" % (vhdl(vhd.size[0]),
+                                                        vhdl(vhd.size[1]))
                 else:
                     pre, suf = "c_i2f(", ", %s, %s, %s, %s)" % \
-                                         (vhd.size[0], vhd.size[1], vhd.overflow, vhd.rounding)
+                                         (vhdl(vhd.size[0]), vhdl(vhd.size[1]), vhd.overflow, vhd.rounding)
         elif isinstance(vhd, vhd_vector):
             if isinstance(ori, vhd_unsigned):
                 if vhd.size > ori.size:
-                    pre, suf = "std_logic_vector(resize(", ", %s))" % vhd.size
+                    pre, suf = "std_logic_vector(resize(", ", %s))" % vhdl(vhd.size)
                 elif vhd.size == ori.size:
                     pre, suf = "std_logic_vector(", ")"
                 else:
                     self.raiseError(node, _error.InconsistentType, f"Vector size mismatch {vhd.size} < {ori.size}")
             elif isinstance(ori, vhd_signed):
                 if vhd.size > ori.size:
-                    pre, suf = "std_logic_vector(resize(", ", %s))" % vhd.size
+                    pre, suf = "std_logic_vector(resize(", ", %s))" % vhdl(vhd.size)
                 elif vhd.size == ori.size:
                     pre, suf = "std_logic_vector(", ")"
                 else:
@@ -2435,9 +2650,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                     self.raiseError(node, _error.InconsistentType, "Vector size mismatch, should be 1")
                 pre, suf = "(others => ", ")"
             elif isinstance(ori, vhd_nat):
-                pre, suf = "std_logic_vector(c_n2u(", ", %s))" % vhd.size
+                pre, suf = "std_logic_vector(c_n2u(", ", %s))" % vhdl(vhd.size)
             elif isinstance(ori, vhd_int):
-                pre, suf = "std_logic_vector(c_i2s(", ", %s))" % vhd.size
+                pre, suf = "std_logic_vector(c_i2s(", ", %s))" % vhdl(vhd.size)
             elif isinstance(ori, vhd_real):
                 vhdOri = node.vhdOri
                 if isinstance(vhdOri, vhd_sfixed):
@@ -2674,10 +2889,18 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             if node.attr in numeric_attributes_dict:
                 pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
                 self.write(pre)
-                if node.obj < 0:
-                    self.write("(%s)" % node.obj)
+                value = attr_width(obj, node.attr)
+                if value is None:
+                    value = node.obj
+                if names_of(value):
+                    expr = vhdl(value)
+                    if re.fullmatch(r"[\w']+", expr) is None:
+                        expr = "(%s)" % expr
+                    self.write(expr)
+                elif value < 0:
+                    self.write("(%s)" % value)
                 else:
-                    self.write("%s" % node.obj)
+                    self.write("%s" % value)
                 self.write(suf)
         if isinstance(obj, EnumType):
             assert hasattr(obj, node.attr)
@@ -3532,14 +3755,14 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             low = 0
 
         if lower is None:
-            self.write("%s" % high)
+            self.write(vhdl(high))
         else:
             self.write("integer(")
             self.visit(lower)
             self.write("-1)")
         self.write(" downto ")
         if upper is None:
-            self.write("%s" % low)
+            self.write(vhdl(low))
         else:
             self.visit(upper)
         self.write(")")
@@ -3835,11 +4058,22 @@ def _convertInitVal(reg, init):
     pre, suf = '', ''
     if isinstance(reg, _Signal):
         tipe = inferVhdlObj(reg._init)
+        if get_width(reg) is not None:
+            tipe = inferVhdlObj(reg)
         if not reg._numeric:
             pre, suf = 'std_logic_vector(', ')'
     else:
         assert isinstance(reg, (intbv, bitarray))
         tipe = inferVhdlObj(reg)
+    if isinstance(tipe, (vhd_vector, vhd_sfixed)) and names_of(tipe.size):
+        value = init
+        if isinstance(tipe, vhd_vector) and not isinstance(init, (int, float)):
+            value = int(init)
+        literal = tipe.literal(value)
+        if isinstance(tipe, (vhd_unsigned, vhd_signed, vhd_sfixed)) or \
+                not pre:
+            return '%s%s%s' % (pre, literal, suf)
+        return literal
     if isinstance(tipe, (vhd_boolean, vhd_std_logic)):
         v = "'1'" if init else "'0'"
     elif isinstance(tipe, vhd_unsigned):
@@ -4026,6 +4260,62 @@ class _ConvertTaskVisitor(_ConvertVisitor):
 
 
 # type inference
+
+
+def _sizeDiffers(a, b):
+    """Whether a cast is needed between sizes a and b.
+
+    With symbolic widths the cast also depends on the expressions: two
+    widths equal for one instance may differ for another, and the text of
+    both instances must be the same.
+    """
+    if int(a) != int(b):
+        return True
+    return bool(names_of(a, b)) and vhdl(a) != vhdl(b)
+
+
+def _symbolicLiteral(form, value, size, low, high):
+    """A literal of symbolic width: form % (value, width), or None.
+
+    None when the width has no expression (the bit string is written, as
+    without generics) or the value does not fit the integer argument of the
+    conversion function (low <= value < high).
+    """
+    if not names_of(size):
+        return None
+    try:
+        v = int(value)
+    except (TypeError, ValueError):
+        return None
+    if not (low <= v < high):
+        return None
+    return form % (v, vhdl(size))
+
+
+def _symbolicFixedLiteral(value, size):
+    """to_sfixed(value, high, low) for symbolic bounds, or None."""
+    if not names_of(size):
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    # A decimal literal only when the float is exact; otherwise the caller
+    # writes the exact bit string.
+    if isinstance(value, int) and abs(value) >= (1 << 53):
+        return None
+    high, low = getattr(value, 'high', None), getattr(value, 'low', None)
+    if not isinstance(value, (int, float)) and \
+            (not _is_int(high) or not _is_int(low) or high - low > 53):
+        return None
+    if v.is_integer() and abs(v) < (1 << 31):
+        text = "%d" % int(v)
+    else:
+        text = repr(v)
+        if "e" in text and "." not in text.split("e")[0]:
+            mantissa, exponent = text.split("e")
+            text = "%s.0e%s" % (mantissa, exponent)
+    return "to_sfixed(%s, %s, %s)" % (text, vhdl(size[0]), vhdl(size[1]))
 
 
 class vhd_type:
@@ -4363,7 +4653,7 @@ class vhd_vector(vhd_type):
 
     def toStr(self, constr=True):
         if constr:
-            return "std_logic_vector(%s downto 0)" % (self.size - 1)
+            return "std_logic_vector(%s downto 0)" % vhdl(self.size - 1)
         else:
             return "std_logic_vector"
 
@@ -4381,6 +4671,10 @@ class vhd_vector(vhd_type):
     def literal(self, value, prefixed=False):
         if value is None:
             return "(others => 'Z')"
+        symbolic = _symbolicLiteral("std_logic_vector(to_unsigned(%s, %s))",
+                                    value, self.size, 0, 1 << 31)
+        if symbolic is not None:
+            return symbolic
         else:
             if isinstance(value, int):
                 value = bitarray(value, self.size, 0)
@@ -4477,6 +4771,10 @@ class vhd_unsigned(vhd_vector):
     def literal(self, value, prefixed=True):
         if value is None:
             return "(others => 'Z')"
+        symbolic = _symbolicLiteral("to_unsigned(%s, %s)", value, self.size,
+                                    0, 1 << 31)
+        if symbolic is not None:
+            return symbolic
         elif prefixed:
             return 'unsigned\'("%s")' % bin(value, self.size)
         else:
@@ -4484,7 +4782,7 @@ class vhd_unsigned(vhd_vector):
 
     def toStr(self, constr=True):
         if constr:
-            return "unsigned(%s downto 0)" % (self.size - 1)
+            return "unsigned(%s downto 0)" % vhdl(self.size - 1)
         else:
             return "unsigned"
 
@@ -4598,6 +4896,10 @@ class vhd_signed(vhd_vector):
     def literal(self, value, prefixed=True):
         if value is None:
             return "(others => 'Z')"
+        symbolic = _symbolicLiteral("to_signed(%s, %s)", value, self.size,
+                                    -(1 << 31), 1 << 31)
+        if symbolic is not None:
+            return symbolic
         elif prefixed:
             return 'signed\'("%s")' % bin(value, self.size)
         else:
@@ -4605,7 +4907,7 @@ class vhd_signed(vhd_vector):
 
     def toStr(self, constr=True):
         if constr:
-            return "signed(%s downto 0)" % (self.size - 1)
+            return "signed(%s downto 0)" % vhdl(self.size - 1)
         else:
             return "signed"
 
@@ -4721,6 +5023,9 @@ class vhd_sfixed(vhd_type):
     def literal(self, value, prefixed=True):
         if value is None:
             return "(others => 'Z')"
+        symbolic = _symbolicFixedLiteral(value, self.size)
+        if symbolic is not None:
+            return symbolic
         elif prefixed:
             return 'c_str2f("%s", %s, %s)' % \
                 (bin(sfixba(value, self.size[0] + 1,
@@ -4733,7 +5038,8 @@ class vhd_sfixed(vhd_type):
 
     def toStr(self, constr=True):
         if constr:
-            return "sfixed(%s downto %s)" % (self.size[0], self.size[1])
+            return "sfixed(%s downto %s)" % (vhdl(self.size[0]),
+                                             vhdl(self.size[1]))
         else:
             return "sfixed"
 
@@ -4952,10 +5258,26 @@ class vhd_sfixed(vhd_type):
 
 
 class vhd_array:
-    def __init__(self, length, tipe):
-        self._name = "t_array_%s_%s" % (length, tipe)
+    def __init__(self, length, tipe, open_list=False):
+        # An element of symbolic width (generics), or a list a child takes
+        # as an open-element port, gives an array type with an open
+        # element, shared by every width (VHDL-2008); its signals give the
+        # element range (see subtype).
+        self.open_element = isinstance(tipe, (vhd_vector, vhd_sfixed)) and \
+            (bool(names_of(tipe.size)) or open_list)
+        if self.open_element:
+            self._name = "t_array_%s_%s" % (length, tipe.toStr(False))
+        else:
+            self._name = "t_array_%s_%s" % (length, tipe)
         self.high = length - 1
         self.type = tipe
+
+    def subtype(self):
+        """The subtype of a signal of this type (element range if open)."""
+        if not self.open_element:
+            return self._name
+        element = self.type.toStr(True)
+        return "%s(open)%s" % (self._name, element[element.index("("):])
 
     def literal(self, values, prefixed=False):
         return [self.type.literal(value, prefixed) for value in values]
@@ -4963,7 +5285,7 @@ class vhd_array:
     def toStr(self, constr=True):
         if constr:
             t = self.type
-            if isinstance(t, vhd_enum):
+            if isinstance(t, vhd_enum) or self.open_element:
                 return "type %s is array(0 to %s) of %s" % \
                     (self._name, self.high, self.type.toStr(False))
             else:
@@ -5030,13 +5352,17 @@ def inferVhdlObj(obj):
     if vhd is None:
         return vhd
     elif issubclass(vhd, (vhd_unsigned, vhd_signed)):
-        vhd = vhd(size=len(obj))
+        sizes = get_width(obj)
+        vhd = vhd(size=sizes[0] if sizes else len(obj))
         if (isinstance(obj, _Signal) and obj._type is intbv) or \
                 isinstance(obj, intbv):
             vhd.from_intbv = True
     elif issubclass(vhd, vhd_sfixed):
         high = getattr(obj, 'high', False)
         low = getattr(obj, 'low', False)
+        sizes = get_width(obj)
+        if sizes and len(sizes) == 2:
+            high, low = sizes
         # vhd_sfixed represents the vhdl element, so the sizes are
         # represented in the same format.
         fixed_truncate = getattr(obj, 'rounding', fixmath.roundings.round)
@@ -5055,7 +5381,8 @@ def inferVhdlObj(obj):
         low = getattr(obj, 'low', None)
         if low is not None and low < 0:
             raise ToVHDLError("Vector low cannot be negative")
-        vhd = vhd_vector(size=len(obj))
+        sizes = get_width(obj)
+        vhd = vhd_vector(size=sizes[0] if sizes else len(obj))
     elif issubclass(vhd, vhd_std_logic):
         vhd = vhd()
     elif issubclass(vhd, vhd_enum):
@@ -5067,7 +5394,8 @@ def inferVhdlObj(obj):
     elif issubclass(vhd, (vhd_int, vhd_real)):
         vhd = vhd()
     elif issubclass(vhd, vhd_array):
-        vhd = vhd(obj.depth, inferVhdlObj(obj.elObj))
+        vhd = vhd(obj.depth, inferVhdlObj(obj.elObj),
+                  is_open_list(getattr(obj, 'mem', None)))
     elif issubclass(vhd, vhd_slice):
         vhd = vhd(obj.start, obj.stop)
     else:
