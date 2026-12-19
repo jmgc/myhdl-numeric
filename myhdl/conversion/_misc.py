@@ -164,19 +164,26 @@ class _ConversionMixin:
             self.visit(n)
 
 
-def _LabelGenerator():
-    i = 1
-    while 1:
-        yield "MYHDL%s" % i
-        i += 1
-
-
-_genLabel = _LabelGenerator()
-
-
 class _Label:
+    """Generated label "MYHDL<n>_<name>".
+
+    n counts the labels with the same name (case-insensitive, as in VHDL), so
+    adding a label with another name does not renumber the existing ones and
+    a small change in the design gives a small change in the generated code.
+    The VHDL converter calls reset() before analyzing each entity, so the
+    numbers do not depend on what was converted before.
+    """
+    _counts = {}
+
+    @classmethod
+    def reset(cls):
+        cls._counts.clear()
+
     def __init__(self, name):
-        self.name = next(_genLabel) + '_' + name
+        key = name.upper()
+        n = _Label._counts.get(key, 0) + 1
+        _Label._counts[key] = n
+        self.name = "MYHDL%s_%s" % (n, name)
         self.isActive = False
 
     def __str__(self):

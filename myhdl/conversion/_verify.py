@@ -106,7 +106,7 @@ registerSimulator(
     ignore=("# **", "# //", "#    Time:", "# run -all"),
     languageVersion="2008",
     firstline="# run -all",
-    lastline=("# ** Failure: End of Simulation", "#    Time:")
+    lastline="# ** Failure: End of Simulation"
     )
 
 registerSimulator(
