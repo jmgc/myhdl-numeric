@@ -830,6 +830,11 @@ class _GenerateHierarchy:
 
                 if isinstance(port.vhd_type, vhd_array):
                     vhd_obj = vhd_array(s.depth, vhd_vector(len(port.vhd_type.type)))
+                    if port.vhd_type.open_element:
+                        # the open-element type of the unconstrained port
+                        self.mem_types[_convertedArray(
+                            port.vhd_type, True).toStr(False)] = \
+                            _convertedArray(port.vhd_type, True)
                     vhd_ports_convert.append(vhd_signal(port.name, port.signal,
                                                         port.vhd_type, True))
                 else:
@@ -920,12 +925,12 @@ class _GenerateHierarchy:
         generics = generic_names(info.args, values, taken)
         self.width_generics[id(p_entity)] = generics
         # The ports are unconstrained: their widths are their attributes.
-        # Ports converted to std_logic_vector (std_logic_ports) keep their
-        # index range, and so their widths.
-        converted = (intbv, bitarray, uintba, sintba, sfixba) \
-            if getattr(self, 'std_logic_ports', False) else ()
+        # Ports converted to std_logic_vector (std_logic_ports) too: their
+        # widths are the attributes of the _num port, except sfixed ones,
+        # whose bounds a std_logic_vector does not carry: they stay fixed.
+        fixed = (sfixba,) if getattr(self, 'std_logic_ports', False) else ()
         for sig in _portSignals([values[n] for n in info.args]):
-            if getattr(sig, '_type', None) in converted or _keepsRange(sig):
+            if getattr(sig, '_type', None) in fixed or _keepsRange(sig):
                 continue
             sizes = port_sizes(sig)
             if sizes is not None:
@@ -934,7 +939,7 @@ class _GenerateHierarchy:
         # port'element attributes, and every entity declares the list with
         # the same open-element type.
         for lst in _portLists([values[n] for n in info.args]):
-            if getattr(lst[0], '_type', None) in converted:
+            if getattr(lst[0], '_type', None) in fixed:
                 continue
             sizes = [port_sizes(sig) for sig in lst]
             if any(s is None for s in sizes) or \
@@ -1944,6 +1949,39 @@ def _writeEntityHeader(f, entity, doc, entity_name):
     print(file=f)
 
 
+def _openConverted(port):
+    """Whether a converted (_num) port of a sub-entity with generics has its
+    length as a generic: std_logic_vector(<NAME>_LENGTH - 1 downto 0).
+
+    Only a port whose width inside the entity is symbolic (its _num port's
+    'length); sfixed ports, slices with a range of their own and lists with
+    elements of different widths keep their fixed range. The formal stays
+    constrained, as the type conversions of the port map require.
+    """
+    if not port.convert or _keepsRange(port.signal):
+        return False
+    vhd_type = port.vhd_type
+    if isinstance(vhd_type, vhd_array):
+        return vhd_type.open_element and \
+            not isinstance(vhd_type.type, vhd_sfixed)
+    return isinstance(vhd_type, vhd_vector) and \
+        not isinstance(vhd_type, vhd_sfixed) and \
+        bool(names_of(vhd_type.size))
+
+
+def _lengthGeneric(port):
+    """The name of the length generic of a converted port (_openConverted)."""
+    return port.name.upper() + "_LENGTH"
+
+
+def _convertedArray(vhd_type, open_port=False):
+    """The std_logic_vector array type of a converted (_num) list port.
+
+    An open-element list keeps an open element on an unconstrained port."""
+    return vhd_array(vhd_type.high + 1, vhd_vector(len(vhd_type.type)),
+                     open_list=open_port and vhd_type.open_element)
+
+
 def _writePort(f, port, entity=True, open_port=False):
     # change name to convert to std_logic, or
     # make sure signal name is equal to its port name
@@ -1956,6 +1994,9 @@ def _writePort(f, port, entity=True, open_port=False):
             port_type = port.vhd_type.subtype()
     else:
         port_type = port.vhd_type.toStr(True)
+    # A converted (_num) port of a sub-entity with generics is an
+    # unconstrained std_logic_vector, or an open-element array of them.
+    open_convert = open_port and _openConverted(port)
     # An unconstrained port (sub-entity with generics) has no default value:
     # VHDL cannot give one without the index range.
     open_port = open_port and not port.convert and \
@@ -1972,13 +2013,22 @@ def _writePort(f, port, entity=True, open_port=False):
             for sl in port.signal.elObj._slicesigs:
                 sl._setName('VHDL')
             if isinstance(port.vhd_type.type, (vhd_vector, vhd_unsigned, vhd_signed, vhd_sfixed)):
-                port_type = vhd_array(port.vhd_type.high + 1, vhd_vector(len(port.vhd_type.type))).toStr(False)
+                port_type = _convertedArray(port.vhd_type, open_convert).toStr(False)
+                if open_convert:
+                    port_type += "(open)(%s - 1 downto 0)" % \
+                        _lengthGeneric(port)
             else:
                 port_type = "std_logic_vector"
         else:
             for sl in port.signal._slicesigs:
                 sl._setName('VHDL')
-            port_type = "std_logic_vector(%d downto 0)" % (len(port.vhd_type) - 1)
+            if open_convert:
+                port_type = "std_logic_vector(%s - 1 downto 0)" % \
+                    _lengthGeneric(port)
+            else:
+                port_type = "std_logic_vector(%d downto 0)" % (len(port.vhd_type) - 1)
+        if open_convert:
+            open_port = True
 
     if port.direction == "in" or port.internal is None or (not port.init_signals) or isinstance(port.vhd_type,
                                                                                                 vhd_array) or open_port:
@@ -2063,6 +2113,14 @@ def _entityGenerics(entity, use_generics, p_entity=None, width_names=None):
         for arg, name in width_names.items():
             if name in used:
                 generics.append(_WidthGeneric(name, int(values[arg]), arg))
+    # the lengths of the converted (_num) ports
+    for port in entity.ports_dict.values():
+        if _openConverted(port):
+            vhd_type = port.vhd_type
+            if isinstance(vhd_type, vhd_array):
+                vhd_type = vhd_type.type
+            generics.append(_WidthGeneric(_lengthGeneric(port),
+                                          int(len(vhd_type))))
     names = {g.name for g in generics}
     generics += [c for c in _usedConstants(entity.architecture)
                  if c.name not in names]

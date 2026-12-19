@@ -401,16 +401,32 @@ def test_unconnected_output_is_not_open():
     assert not re.search(r'dbg => open\b', text)
 
 
-def test_std_logic_ports_keep_fixed_widths():
-    # Converted (_num) ports are std_logic_vector(N - 1 downto 0): their
-    # widths and default values stay numbers.
+def _verify_slv(bench):
+    """_verify with std_logic_ports: numeric ports become _num ports."""
     old = toVHDL.std_logic_ports
     try:
         toVHDL.std_logic_ports = True
-        text = _verify(acc_bench, True)
+        return _verify(bench, True)
     finally:
         toVHDL.std_logic_ports = old
-    assert "_num'length" not in text
+
+
+def test_std_logic_ports_two_widths_one_entity():
+    # Converted (_num) ports of a sub-entity get their length as a
+    # generic: the instances that differ only in widths share one entity.
+    text = _verify_slv(acc_bench)
+    assert re.findall(r'(?m)^entity (acc(?:_\d+)?) is', text) == ["acc"]
+    # the formal stays constrained, as the port map's conversions require
+    assert re.search(
+        r'din_num: in std_logic_vector\(DIN_NUM_LENGTH - 1 downto 0\);', text)
+    assert len(re.findall(r'DIN_NUM_LENGTH => [48]\b', text)) == 2
+    assert "din_num'length" in text
+
+
+def test_std_logic_ports_list_port_one_entity():
+    # A list port converted to std_logic_vector elements (sparkle_manager).
+    text = _verify_slv(trio_bench)
+    assert re.findall(r'(?m)^entity (trio(?:_\d+)?) is', text) == ["trio"]
 
 
 class Cfg:
@@ -477,6 +493,11 @@ def mgr_bench():
         raise StopSimulation()
 
     return u16, u8, clkgen, stimulus
+
+
+def test_std_logic_ports_manager_one_entity():
+    text = _verify_slv(mgr_bench)
+    assert re.findall(r'(?m)^entity (mgr(?:_\d+)?) is', text) == ["mgr"]
 
 
 def test_manager_patterns_one_entity():
