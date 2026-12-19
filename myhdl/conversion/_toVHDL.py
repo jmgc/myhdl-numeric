@@ -321,7 +321,8 @@ class _GenerateHierarchy:
 
             for p_subentity in entity_list[idx:]:
                 if (isinstance(p_subentity, _Instance) and id(p_subentity.frame.f_back) == id(frame)) or \
-                        (isinstance(p_subentity, _Block) and id(p_subentity.callinfo.frame) == id(frame)):
+                        (isinstance(p_subentity, _Block) and
+                         id(getattr(p_subentity, '_parent_frame', p_subentity.callinfo.frame)) == id(frame)):
                     p_subentitylist.append(p_subentity)
                     if p_subentity not in p_offsprings_dict:
                         p_offsprings_dict[p_subentity] = p_entity

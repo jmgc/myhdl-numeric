@@ -257,11 +257,14 @@ class _Block:
 
         # flatten, but keep BlockInstance objects
         obj = func(*args, **kwargs)
-        self.obj = obj
         if isinstance(obj, (list, tuple, set)):
-            self.frame = self.obj[0].callinfo.frame
+            self.frame = obj[0].callinfo.frame
         else:
-            self.frame = self.obj.callinfo.frame
+            self.frame = obj.callinfo.frame
+        # skipname blocks are flattened into this block
+        self._skipped_codes = []
+        self._skipped_frames = []
+        self.obj = self._lift_skipped(obj)
         self.subs = []
         self._revise_objs()
         self._updateNamespaces()
@@ -293,6 +296,29 @@ class _Block:
         else:
             return iter((self.obj,))
 
+    def _lift_skipped(self, obj):
+        """Replace every returned skipname block by the objects it returned.
+        Its own skipname children were already lifted when it was built."""
+        objs = obj if isinstance(obj, (list, tuple, set)) else (obj,)
+        if not any(isinstance(o, _Block) and o.skipname for o in objs):
+            return obj
+        lifted = []
+        for o in objs:
+            if isinstance(o, _Block) and o.skipname:
+                self._skipped_codes.append(o.func.__code__)
+                self._skipped_codes.extend(o._skipped_codes)
+                # outer levels first: their names win when locals are merged
+                self._skipped_frames.append(o.frame)
+                self._skipped_frames.extend(o._skipped_frames)
+                for elt in (o.obj if isinstance(o.obj, (list, tuple, set)) else (o.obj,)):
+                    if isinstance(elt, _Block):
+                        # toVHDL finds the parent entity of a sub-block by frame
+                        elt._parent_frame = self.frame
+                    lifted.append(elt)
+            else:
+                lifted.append(o)
+        return tuple(lifted)
+
     def _revise_objs(self):
         if isinstance(self.obj, (list, tuple, set)):
             obj = self.obj
@@ -315,36 +341,78 @@ class _Block:
                 if not inst.modctxt:
                     raise BlockError(_error.InstanceError.format(self.name, inst.callername))
 
+    def _merge_symdict(self, symdict):
+        """Add the locals of a lifted skipname block. A signal or list already
+        known under another name (a port) keeps that name; a name already used
+        by another object gets a numbered suffix."""
+        known = {id(v) for v in self.symdict.values()
+                 if isinstance(v, _Signal) or _isListOfSigs(v)}
+        for n, v in symdict.items():
+            if (isinstance(v, _Signal) or _isListOfSigs(v)) and id(v) in known:
+                continue
+            if n in self.symdict:
+                if self.symdict[n] is v:
+                    continue
+                k = 1
+                while f"{n}_{k}" in self.symdict:
+                    k += 1
+                n = f"{n}_{k}"
+            self.symdict[n] = v
+
     def _updateNamespaces(self):
         from ._Cosimulation import Cosimulation
         from ._instance import _Instantiator
         # dicts to keep track of objects used in Instantiator objects
         usedsigdict = {}
         usedlosdict = {}
+        liftedsigdict = {}
+        liftedlosdict = {}
         self.symdict = {}
-        for _, inst in self.subs:
+        # own frame first, then the frames of lifted skipname blocks, outer first
+        rank = {id(f): k for k, f in enumerate([self.frame] + self._skipped_frames)}
+        subs = sorted(self.subs, key=lambda s: rank.get(
+            id(getattr(getattr(s[1], 'callinfo', None), 'frame', None)), len(rank)))
+        frames = set()
+        for _, inst in subs:
             # the symdict of a block instance is defined by
             # the call context of its instantiations
             if isinstance(inst, Cosimulation):
                 continue  # ignore
-            if not self.symdict:
+            frame = inst.callinfo.frame
+            if id(frame) not in frames:
                 # the call info holds the locals at the time of the call; locals
                 # defined after it (e.g. a ROM tuple) are only in the frame
-                self.symdict = dict(inst.callinfo.symdict)
-                self.symdict.update(inst.callinfo.frame.f_locals)
+                symdict = dict(inst.callinfo.symdict)
+                symdict.update(frame.f_locals)
+                if not frames:
+                    self.symdict = symdict
+                else:
+                    self._merge_symdict(symdict)
+                frames.add(id(frame))
             if isinstance(inst, _Instantiator):
-                usedsigdict.update(inst.sigdict)
-                usedlosdict.update(inst.losdict)
+                if frame is self.frame:
+                    usedsigdict.update(inst.sigdict)
+                    usedlosdict.update(inst.losdict)
+                else:
+                    # a generator of a lifted skipname block names the
+                    # signals with that block's locals
+                    liftedsigdict.update(inst.sigdict)
+                    liftedlosdict.update(inst.losdict)
         # Special case: due to attribute reference transformation, the
         # sigdict and losdict from Instantiator objects may contain new
         # references. Therefore, update the symdict with them.
         # To be revisited.
         self.symdict.update(usedsigdict)
         self.symdict.update(usedlosdict)
+        self._merge_symdict(liftedsigdict)
+        self._merge_symdict(liftedlosdict)
+        liftedused = {id(v) for v in liftedsigdict.values()}
         # Infer sigdict and memdict, with compatibility patches from _extractHierarchy
         cellvars = []
         local_gens = []
         consts = self.func.__code__.co_consts
+        for code in self._skipped_codes:
+            consts += code.co_consts
         for item in _flatten(self.obj):
             genfunc = _genfunc(item)
             if genfunc.__code__ in consts:
@@ -358,7 +426,7 @@ class _Block:
         for n, v in self.symdict.items():
             if isinstance(v, _Signal):
                 self.sigdict[n] = v
-                if n in usedsigdict:
+                if n in usedsigdict or id(v) in liftedused:
                     v._markUsed()
             elif isinstance(v, (int, float, bitarray,
                                 EnumItemType)):

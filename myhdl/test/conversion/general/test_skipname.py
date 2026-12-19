@@ -1,0 +1,110 @@
+""" @block(skipname=True): the block is flattened into its parent (no entity, no scope). """
+import os
+import re
+
+from myhdl import (block, always, always_comb, instance, delay, Signal, intbv,
+                   StopSimulation, toVHDL, traceSignals)
+from myhdl.conversion import verify
+
+
+@block
+def sk_inner(clk, a, b):
+    @always(clk.posedge)
+    def seq():
+        b.next = a
+    return seq
+
+
+@block(skipname=True)
+def sk_wrap(clk, a, b):
+    t = Signal(intbv(0)[8:])
+    u_inner = sk_inner(clk, a, t)
+
+    @always_comb
+    def comb_wrap():
+        b.next = (t + 1) % 256
+    return u_inner, comb_wrap
+
+
+@block(skipname=True)
+def sk_wrap2(clk, a, b):
+    w = Signal(intbv(0)[8:])
+    u_wrap = sk_wrap(clk, a, w)
+
+    @always_comb
+    def comb_wrap2():
+        b.next = (w + 2) % 256
+    return u_wrap, comb_wrap2
+
+
+@block
+def sk_top(clk, a, b):
+    dut = sk_wrap(clk, a, b)
+    return dut
+
+
+@block
+def sk_bench(levels):
+    clk = Signal(bool(0))
+    a = Signal(intbv(0)[8:])
+    b = Signal(intbv(0)[8:])
+    if levels == 1:
+        dut = sk_wrap(clk, a, b)
+    else:
+        dut = sk_wrap2(clk, a, b)
+    offset = 1 if levels == 1 else 3
+
+    @instance
+    def stim():
+        for i in range(5):
+            a.next = 3 * i
+            yield delay(10)
+            clk.next = 1
+            yield delay(10)
+            clk.next = 0
+            print("a %d b %d" % (a, b))
+            assert b == 3 * i + offset
+        raise StopSimulation
+    return dut, stim
+
+
+def _entities(filename):
+    with open(filename) as f:
+        return re.findall(r"^entity\s+(\w+)\s+is", f.read(), re.MULTILINE | re.IGNORECASE)
+
+
+def test_skipname_no_entity():
+    clk = Signal(bool(0))
+    a = Signal(intbv(0)[8:])
+    b = Signal(intbv(0)[8:])
+    toVHDL(sk_top(clk, a, b))
+    entities = _entities("sk_top.vhd")
+    assert "sk_top" in entities
+    assert not any("wrap" in e for e in entities)
+
+
+def test_skipname_two_levels():
+    toVHDL(sk_bench(2))
+    entities = _entities("sk_bench.vhd")
+    assert not any("wrap" in e for e in entities)
+    with open("sk_bench.vhd") as f:
+        text = f.read()
+    bench = text[text.index("entity sk_bench"):]
+    # the generators of both skipped levels are converted in the bench, and
+    # an internal signal keeps the name of the outermost skipped level
+    assert "w <= ((t + 1) mod (2**8));" in bench
+    assert "b <= ((w + 2) mod (2**8));" in bench
+    assert verify(sk_bench(2)) == 0
+
+
+def test_skipname_vcd(tmp_path, monkeypatch):
+    monkeypatch.setattr(traceSignals, "directory", None)
+    monkeypatch.setattr(traceSignals, "name", None)
+    monkeypatch.chdir(tmp_path)
+    t = sk_bench(1)
+    t.config_sim(trace=True)
+    t.run_sim()
+    t.quit_sim()
+    with open(os.path.join(tmp_path, "sk_bench.vcd")) as f:
+        scopes = [line.split()[2] for line in f if line.startswith("$scope")]
+    assert sorted(scopes) == ["sk_bench", "u_inner"]
