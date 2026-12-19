@@ -167,6 +167,7 @@ from .numeric._uintba import uintba
 from .numeric._sfixba import fixmath, sfixba
 
 from ._tristate import Tristate
+from ._openport import OpenPort
 
 __all__ = ["bin",
            "concat",
@@ -206,4 +207,5 @@ __all__ = ["bin",
            "fixmath",
            "numeric",
            "Tristate",
+           "OpenPort",
            ]

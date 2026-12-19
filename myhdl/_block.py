@@ -326,9 +326,19 @@ class _Block:
             obj = (self.obj,)
         subs = []
         for elt in obj:
-            for n, sub in elt.callinfo.frame.f_locals.items():
-                if elt is sub:
-                    subs.append((n, sub))
+            f_locals = elt.callinfo.frame.f_locals
+            named = [(n, sub) for n, sub in f_locals.items() if elt is sub]
+            if not named and isinstance(elt, _Block):
+                # returned straight from the call (`return sub(...)`):
+                # name it after its function
+                used = set(f_locals) | {n for n, _ in subs}
+                n = base = elt.func.__name__
+                k = 0
+                while n in used:
+                    k += 1
+                    n = f"{base}_{k}"
+                named = [(n, elt)]
+            subs.extend(named)
         self.subs = tuple(subs)
 
     def _verifySubs(self):

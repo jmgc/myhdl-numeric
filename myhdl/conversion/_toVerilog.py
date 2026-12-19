@@ -353,14 +353,14 @@ def _writeSigDecls(f, intf, siglist, memlist, romlist):
         if not s._used:
             continue
 
+        if s._name.startswith('-- OpenPort'):
+            # do not write a signal declaration
+            continue
+
         if not check_correct_identifier(s._name):
             raise ToVerilogError(_error.ReservedWord, s._name)
 
         if s._name in intf.argnames:
-            continue
-
-        if s._name.startswith('-- OpenPort'):
-            # do not write a signal declaration
             continue
 
         r = _getRangeString(s)

@@ -44,6 +44,7 @@ from .. import __version__
 from .._ShadowSignal import ConcatSignal
 from .._ShadowSignal import _TristateSignal, _TristateDriver
 from .._Signal import _Signal, _WaiterList, _SliceSignal, _isListOfSigs
+from .._openport import OpenPort
 from .._Signal import posedge, negedge
 from .._bin import bin
 from .._block import _Block
@@ -599,7 +600,9 @@ class _GenerateHierarchy:
                     else:
                         name = sig._name
                         assign = sig._assign
-                    if (not element.read) and (element.direction == "out"):
+                    if isinstance(sig, OpenPort) and element.direction == "out":
+                        name = "open"
+                    elif (not element.read) and (element.direction == "out"):
                         s_dict = dict(intf.argdict)
                         for n, s in s_dict.items():
                             if isinstance(s, _Signal) and \
@@ -1146,7 +1149,7 @@ class vhd_signal:
 
         if self.driven:
             if not self.read and \
-                    not isinstance(sig, _TristateDriver):
+                    not isinstance(sig, (_TristateDriver, OpenPort)):
                 warnings.warn("%s: %s" % (_error.UnreadSignal,
                                           self.name),
                               category=ToVHDLWarning
@@ -1504,6 +1507,14 @@ class _ToVHDLConvertor:
         self._timescale = "1 ns"
 
     def __call__(self, func, *args, **kwargs):
+        mark = OpenPort._mark
+        OpenPort._mark = False
+        try:
+            return self._convert(func, *args, **kwargs)
+        finally:
+            OpenPort._mark = mark
+
+    def _convert(self, func, *args, **kwargs):
         global _converting
         if _converting:
             return func(*args, **kwargs)  # skip
@@ -2146,7 +2157,7 @@ def _writeSigDecls(f, architecture):
     sorted_list = list(architecture.sigs_dict.values())
     sorted_list.sort(key=lambda s: s.name)
     for signal in sorted_list:
-        if not signal.used:
+        if not signal.used or isinstance(signal.signal, OpenPort):
             continue
 
         if not check_correct_identifier(signal.name):
