@@ -253,6 +253,7 @@ class _Block:
         self.romdict = {}
         self.skipname = skipname
         self.name = self.__name__ = name
+        self._auto_name = name  # a different .name was set explicitly
         self._vhdl_entity_name = None
 
         # flatten, but keep BlockInstance objects
@@ -328,7 +329,12 @@ class _Block:
         for elt in obj:
             f_locals = elt.callinfo.frame.f_locals
             named = [(n, sub) for n, sub in f_locals.items() if elt is sub]
-            if not named and isinstance(elt, _Block):
+            if isinstance(elt, _Block) and elt.name and \
+                    elt.name != elt._auto_name:
+                # name set explicitly (HdlClass.hdlinstances() sets the
+                # attribute name): it wins over the local variable
+                named = [(elt.name, elt)]
+            elif not named and isinstance(elt, _Block):
                 # returned straight from the call (`return sub(...)`):
                 # name it after its function
                 used = set(f_locals) | {n for n, _ in subs}
@@ -338,7 +344,15 @@ class _Block:
                     k += 1
                     n = f"{base}_{k}"
                 named = [(n, elt)]
-            subs.extend(named)
+            for n, sub in named:
+                # lifted skipname blocks may bring the same local name for
+                # other objects (e.g. one generator name per HdlClass object)
+                taken = {m for m, other in subs if other is not sub}
+                base, k = n, 0
+                while n in taken:
+                    k += 1
+                    n = f"{base}_{k}"
+                subs.append((n, sub))
         self.subs = tuple(subs)
 
     def _verifySubs(self):
@@ -350,6 +364,17 @@ class _Block:
             if isinstance(inst, (_Block, _Instantiator)):
                 if not inst.modctxt:
                     raise BlockError(_error.InstanceError.format(self.name, inst.callername))
+
+    def _add_hdlclass_ports(self, symdict):
+        """The ports of an HdlClass.hdl() block are the signal attributes of
+        the object, not arguments: name them after the attributes."""
+        from ._hdlclass import HdlClass
+        obj = getattr(self.func, '__self__', None)
+        if not isinstance(obj, HdlClass):
+            return
+        for n, v in vars(obj).items():
+            if isinstance(v, _Signal) and n not in symdict:
+                symdict[n] = v
 
     def _merge_symdict(self, symdict):
         """Add the locals of a lifted skipname block. A signal or list already
@@ -383,6 +408,20 @@ class _Block:
         subs = sorted(self.subs, key=lambda s: rank.get(
             id(getattr(getattr(s[1], 'callinfo', None), 'frame', None)), len(rank)))
         frames = set()
+        own = {}  # id(frame) -> that frame's own symdict, before merging
+        own_frame = getattr(self, 'frame', None)
+        if own_frame is not None and not any(
+                getattr(getattr(inst, 'callinfo', None), 'frame', None) is own_frame
+                for _, inst in subs):
+            # every sub-block was called in a lifted skipname block (e.g. a
+            # wrapper returning an HdlClass hdl()): this block's own names
+            # (its ports) still come first
+            symdict = dict(own_frame.f_globals)
+            symdict.update(own_frame.f_locals)
+            self.symdict = symdict
+            self._add_hdlclass_ports(symdict)
+            own[id(own_frame)] = symdict
+            frames.add(id(own_frame))
         for _, inst in subs:
             # the symdict of a block instance is defined by
             # the call context of its instantiations
@@ -396,8 +435,10 @@ class _Block:
                 symdict.update(frame.f_locals)
                 if not frames:
                     self.symdict = symdict
+                    self._add_hdlclass_ports(symdict)
                 else:
                     self._merge_symdict(symdict)
+                own[id(frame)] = symdict
                 frames.add(id(frame))
             if isinstance(inst, _Instantiator):
                 if frame is self.frame:
@@ -427,11 +468,21 @@ class _Block:
             genfunc = _genfunc(item)
             if genfunc.__code__ in consts:
                 local_gens.append(item)
-        if local_gens:
-            cellvarlist = _getCellVars(self.symdict, local_gens)
+        # resolve attribute references of each generator with the names of
+        # the frame it was defined in: a lifted skipname block may use a
+        # name (e.g. 'self') for another object than its parent
+        groups = {}
+        for item in local_gens:
+            frame = getattr(getattr(item, 'callinfo', None), 'frame', None)
+            groups.setdefault(id(frame), []).append(item)
+        for fid, gens in groups.items():
+            symdict = own.get(fid, self.symdict)
+            cellvarlist = _getCellVars(symdict, gens)
             cellvars.extend(cellvarlist)
-            objlist = _resolveRefs(self.symdict, local_gens)
+            objlist = _resolveRefs(symdict, gens)
             cellvars.extend(objlist)
+            if symdict is not self.symdict:
+                self._merge_symdict({n: symdict[n] for n in objlist})
 
         for n, v in self.symdict.items():
             if isinstance(v, _Signal):
@@ -478,7 +529,11 @@ class _Block:
         # workaround: elaborate again for the side effect on signal attributes
         _simulator.clear()
 
-        self.func(*self.args, **self.kwargs)
+        if getattr(self, 'isHdlClass', False):
+            # HdlClass.convert() replaced args by the ports; hdl() takes none
+            self.func()
+        else:
+            self.func(*self.args, **self.kwargs)
         # reset number of calls in all blocks
         for b in _simulator._blocks:
             b.calls = 0

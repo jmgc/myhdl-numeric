@@ -45,6 +45,7 @@ from .._ShadowSignal import ConcatSignal
 from .._ShadowSignal import _TristateSignal, _TristateDriver
 from .._Signal import _Signal, _WaiterList, _SliceSignal, _isListOfSigs
 from .._openport import OpenPort
+from .._hdlclass import HdlClass
 from .._Signal import posedge, negedge
 from .._bin import bin
 from .._block import _Block
@@ -139,7 +140,13 @@ class _EntitySignature:
     @staticmethod
     def fromEntityFrame(entity, frame):
         frame_info = inspect.getframeinfo(frame)
-        entity_name = make_correct_identifier(frame_info.function, 'ent')
+        func_name = frame_info.function
+        obj = frame.f_locals.get('self')
+        if isinstance(obj, HdlClass):
+            # every HdlClass has an hdl() method: name it after the class
+            func_name = type(obj).__name__ if func_name == 'hdl' else \
+                f"{type(obj).__name__}_{func_name}"
+        entity_name = make_correct_identifier(func_name, 'ent')
         # Giving names to port to port signals
         values = inspect.getargvalues(frame)
         return _EntitySignature(entity_name, frame_info.filename, frame_info.positions,
@@ -2153,11 +2160,24 @@ def _writeConstants(f, architecture, generics=()):
     f.write("\n")
 
 
+def _openPortsOfComponents(architecture):
+    """ids of the OpenPort signals connected to a component port: the port
+    map writes 'open' for them, so they get no declaration. An OpenPort
+    driven by this architecture's own code (a flattened block) is declared."""
+    ids = set()
+    for component in architecture.components.values():
+        for port in component.entity.ports_dict.values():
+            if isinstance(port.signal, OpenPort):
+                ids.add(id(port.signal))
+    return ids
+
+
 def _writeSigDecls(f, architecture):
     sorted_list = list(architecture.sigs_dict.values())
     sorted_list.sort(key=lambda s: s.name)
+    open_ports = _openPortsOfComponents(architecture)
     for signal in sorted_list:
-        if not signal.used or isinstance(signal.signal, OpenPort):
+        if not signal.used or id(signal.signal) in open_ports:
             continue
 
         if not check_correct_identifier(signal.name):
@@ -3604,7 +3624,8 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                             else:
                                 self.raiseError(node, _error.UnsupportedType, "int cannot be represented")
                     else:
-                        obj = constdict[n]
+                        # this generator's value differs from the entity
+                        # constant of that name: write its own value
                         if abs(obj) < (1 << 31):
                             s = "%s%d%s" % (pre, obj, suf)
                         else:

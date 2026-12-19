@@ -46,6 +46,7 @@ from ..conversion._misc import _error, _access, _kind, \
     _ConversionMixin, _Label, _genUniqueSuffix, _get_argnames
 from .._extractHierarchy import _isMem, _getMemInfo, _UserCode
 from .._Signal import _Signal, _WaiterList
+from .._hdlclass import HdlClass
 from .._ShadowSignal import _ShadowSignal, _SliceSignal, _TristateDriver
 from ._widths import set_current_width, value_widths
 from .._util import _isTupleOfInts, _flatten, _makeAST, _isTupleOfFloats, _isTupleOfBitArray
@@ -1590,7 +1591,21 @@ class _AnalyzeTopFuncVisitor(_AnalyzeVisitor):
     def visit_FunctionDef(self, node):
         self.name = node.name
         self.argnames = _get_argnames(node)
-        if isboundmethod(self.func):
+        if isboundmethod(self.func) and isinstance(self.func.__self__, HdlClass):
+            # hdl() takes no arguments: the ports are the signal attributes
+            # of the object, named after them, as HdlClass.convert() names
+            # the top level (toVHDL passes the frame's arguments, only 'self';
+            # a nested HdlClass is its own entity here, upstream writes one
+            # flat file)
+            seen = set()
+            ports = []
+            for n, v in vars(self.func.__self__).items():
+                if isinstance(v, _Signal) and id(v) not in seen:
+                    seen.add(id(v))
+                    ports.append((n, v))
+            self.argnames = [n for n, _ in ports]
+            self.args = tuple(v for _, v in ports)
+        elif isboundmethod(self.func):
             if not self.argnames[0] == 'self':
                 self.raiseError(node, _error.NotSupported,
                                 "first method argument name other than 'self'")

@@ -108,3 +108,44 @@ def test_skipname_vcd(tmp_path, monkeypatch):
     with open(os.path.join(tmp_path, "sk_bench.vcd")) as f:
         scopes = [line.split()[2] for line in f if line.startswith("$scope")]
     assert sorted(scopes) == ["sk_bench", "u_inner"]
+
+
+class _SkObj:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+
+@block(skipname=True)
+def sk_attr_inner(o):
+
+    @always_comb
+    def comb_inner():
+        o.y.next = o.x + o.k
+
+    return comb_inner
+
+
+@block
+def sk_attr_top(a, b):
+    # parent and skipped block both call their object 'o'; only the inner
+    # one has attribute 'k'
+    m = Signal(intbv(0)[8:])
+    o = _SkObj(x=a, y=m)
+    u_inner = sk_attr_inner(_SkObj(x=m, y=b, k=Signal(intbv(2)[8:])))
+
+    @always_comb
+    def comb_top():
+        o.y.next = o.x
+
+    return u_inner, comb_top
+
+
+def test_skipname_own_names():
+    a = Signal(intbv(0)[8:])
+    b = Signal(intbv(0)[8:])
+    toVHDL(sk_attr_top(a, b))
+    with open("sk_attr_top.vhd") as f:
+        text = f.read()
+    assert "entity sk_attr_top is" in text
+    assert "b <= (m + o_k);" in text
+    assert "m <= a;" in text

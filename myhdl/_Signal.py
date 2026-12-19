@@ -404,6 +404,13 @@ class _Signal:
     def __getitem__(self, key):
         return self._val[key]
 
+    def duplicate(self, val=None):
+        """A new Signal of the same type and initial value (upstream API)."""
+        sig = Signal(self._val)
+        if val:
+            sig._val._val = val
+        return sig
+
     # integer-like methods
 
     def __add__(self, other):
@@ -695,6 +702,37 @@ class _SignalWrap:
 
     def apply(self):
         return self.sig._apply(self.next, self.timeStamp)
+
+
+class Constant(_Signal):
+    ''' effective constants '''
+
+    def __init__(self, val=None):
+        super(Constant, self).__init__(val)
+
+    # override some essentials
+    def __repr__(self):
+        return "Constant(" + repr(self._val) + ")"
+
+    # there is support for the 'next' attribute
+    @property
+    def next(self):
+        return None
+
+    @next.setter
+    def next(self, val):
+        raise PermissionError("A 'Constant' can not be changed!")
+
+    # neither can it be driven
+    # support for the 'driven' attribute
+    @property
+    def driven(self):
+        return None
+
+    @driven.setter
+    def driven(self, val):
+        # quietly ignore?
+        pass
 
 
 # for export
