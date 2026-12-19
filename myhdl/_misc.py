@@ -33,6 +33,11 @@ from ._Cosimulation import Cosimulation
 from ._instance import _Instantiator
 
 
+# inspect doc is wrong: ismethod checks both bound and unbound methods
+def isboundmethod(m):
+    return inspect.ismethod(m) and m.__self__ is not None
+
+
 def _isGenSeq(obj):
     from ._block import _Block
     if isinstance(obj, (Cosimulation, _Instantiator, _Block)):

@@ -37,7 +37,7 @@ from .._enum import EnumType, EnumItemType
 from .._modbv import modbv
 from .._concat import concat
 from .._delay import delay
-from .._misc import downrange
+from .._misc import downrange, isboundmethod
 from .. import ConversionError
 from .._always_comb import _AlwaysComb
 from .._always_seq import _AlwaysSeq
@@ -1538,14 +1538,6 @@ class _AnalyzeFuncVisitor(_AnalyzeVisitor):
             self.tree.hasReturn = True
 
 
-ismethod = inspect.ismethod
-
-
-# inspect doc is wrong: ismethod checks both bound and unbound methods
-def isboundmethod(m):
-    method = ismethod(m)
-    method_self = hasattr(m, '__self__') and m.__self__ is not None
-    return method and method_self
 
 
 def _analyzeTopFunc(func, *args, **kwargs):
