@@ -7,6 +7,7 @@
 # <outdir>/verilog/general/*.v                     (iverilog, run serially)
 # <outdir>/counts.txt                              (pytest summary line per run)
 set -u
+export PYTHONHASHSEED=0   # stable set order in the generated HDL
 OUT=$(cd "$(dirname "$1")" && pwd -P)/$(basename "$1")
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 rm -rf "$OUT"; mkdir -p "$OUT"
