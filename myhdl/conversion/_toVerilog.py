@@ -898,6 +898,16 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
 
     def visit_Call(self, node):
         self.context = None
+        if hasattr(node, 'forced'):
+            # the design is one module: the forced signal is one of its own
+            sig, kind = node.forced
+            if kind == 'release':
+                self.write("release %s;" % sig._name)
+                return
+            self.write("force %s = " % sig._name)
+            self.visit(node.args[0])
+            self.write(";")
+            return
         fn = node.func
         # assert isinstance(fn, astNode.Name)
         f = self.getObj(fn)
@@ -1872,6 +1882,11 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         self.visit(node.value)
 
     def visit_Call(self, node):
+        if hasattr(node, 'forced'):
+            for arg in node.args:
+                self.visit(arg)
+            node.signed = False
+            return
         self.generic_visit(node)
         f = self.getObj(node.func)
         node.signed = False

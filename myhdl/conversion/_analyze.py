@@ -802,7 +802,36 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
     def visit_Break(self, node):
         self.labelStack[-2].isActive = True
 
+    def _forcedSignal(self, node):
+        """The signal of a force(value)/release() call statement, or None.
+
+        The signal is in another entity: the call neither reads nor drives
+        it here, so its name is not visited."""
+        fn = node.func
+        if not (isinstance(fn, ast.Attribute) and
+                fn.attr in ('force', 'release') and
+                isinstance(fn.value, ast.Name)):
+            return None
+        sig = self.tree.symdict.get(fn.value.id)
+        if not isinstance(sig, _Signal) or \
+                isinstance(sig, _ShadowSignal):
+            return None
+        nargs = 1 if fn.attr == 'force' else 0
+        if len(node.args) != nargs or node.keywords:
+            self.raiseError(node, _error.NotSupported,
+                            "%s arguments" % fn.attr)
+        return sig
+
     def visit_Call(self, node):
+        forced = self._forcedSignal(node)
+        if forced is not None:
+            node.obj = None
+            node.forced = (forced, node.func.attr)
+            self.tree.forces = getattr(self.tree, 'forces', []) + [forced]
+            self.access = _access.INPUT
+            for arg in node.args:
+                self.visit(arg)
+            return
         self.visit(node.func)
         f = self.getObj(node.func)
         node.obj = None

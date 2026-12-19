@@ -465,6 +465,10 @@ class _GenerateHierarchy:
 
             # Adding the local signals
             sigs_dict.update([(s._name, s) for s in sigs_list])
+            # A signal of a deeper entity that this one only forces is not
+            # declared here: the force uses its external name.
+            for n in _forceOnly(sigs_dict, gen_list, components_list):
+                sigs_dict.pop(n)
             # Adding the local mems. It must be done after naming the contents
             mems_dict.update([(m.name, m) for m in mems_list])
 
@@ -1634,6 +1638,9 @@ class _ToVHDLConvertor:
         text_names = dict()
         used_names = set()
         self.instance_entity.clear()
+        # the root of the external names of Signal.force/release
+        _forceRoot[:] = [(name, entity) for entity, _ in
+                         hierarchy.entities_list if entity.level == 1][:1]
 
         for entity, p_entity in hierarchy.entities_list:
             sfile = StringIO()
@@ -2463,6 +2470,56 @@ def _writeModuleFooter(f, arch):
     print("end architecture %s;" % arch, file=f)
 
 
+def _forceOnly(sigs_dict, gen_list, components_list):
+    """Names of the signals the generators only force or release: neither
+    read nor driven by them, nor connected to a component port."""
+    forced = {id(s) for tree in gen_list for s in getattr(tree, 'forces', ())}
+    if not forced:
+        return []
+    used = set()
+    for tree in gen_list:
+        for n in set(getattr(tree, 'inputs', ())) | \
+                set(getattr(tree, 'outputs', ())):
+            used.add(id(tree.symdict.get(n)))
+    for c in components_list:
+        for port in c.entity.ports_dict.values():
+            used.add(id(port.signal))
+    return [n for n, s in sigs_dict.items()
+            if id(s) in forced and id(s) not in used]
+
+
+# (top entity name, top vhd_entity) of the conversion being written
+_forceRoot = []
+
+
+def _externalName(sig):
+    """The VHDL-2008 external name of a signal forced by the test bench:
+    << signal .top.U_a.U_b.name : type >>, through the instance labels down
+    to the deepest entity that declares it."""
+    if not _forceRoot:
+        raise ToVHDLError("force/release: no top entity")
+    top_name, top = _forceRoot[0]
+    found = []
+
+    def walk(entity, path):
+        for s in entity.architecture.sigs_dict.values():
+            if s.signal is sig:
+                found.append((len(path), path, s.name))
+        for unit_name, component in entity.architecture.components.items():
+            if component.entity.ports_list:
+                walk(component.entity, path + ["U_%s" % unit_name])
+
+    walk(top, [])
+    if not found:
+        raise ToVHDLError("force/release: signal not declared in the "
+                          "design: %s" % getattr(sig, '_name', sig))
+    found.sort(key=lambda x: x[0])
+    _, path, name = found[-1]
+    vhd = inferVhdlObj(sig)
+    return "<< signal .%s : %s >>" % (".".join([top_name] + path + [name]),
+                                      vhd.toStr(True)), vhd
+
+
 def _convertGens(architecture, vfile):
     python_names = set()
     for process in architecture.process_list:
@@ -3115,6 +3172,19 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         self.write("exit;")
 
     def visit_Call(self, node):
+        if hasattr(node, 'forced'):
+            sig, kind = node.forced
+            target, vhd = _externalName(sig)
+            self.write("%s <= " % target)
+            if kind == 'release':
+                self.write("release;")
+                return
+            self.write("force ")
+            arg = node.args[0]
+            arg.vhd = vhd
+            self.visit(arg)
+            self.write(";")
+            return
         if isinstance(node.func, ast.Name):
             fn = node.func
             if fn.id == 'print':
@@ -5596,6 +5666,11 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         node.vhd = copy(node.target.vhdOri)
 
     def visit_Call(self, node):
+        if hasattr(node, 'forced'):
+            for arg in node.args:
+                self.visit(arg)
+            node.vhd = node.vhdOri = None
+            return
         fn = node.func
         # assert isinstance(fn, astNode.Name)
         f = self.getObj(fn)

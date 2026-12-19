@@ -118,7 +118,7 @@ class _Signal:
                  '_setNextVal', '_copyVal2Next', '_printVcd',
                  '_driven', '_read', '_name', '_used', '_inList',
                  '_waiter', 'toVHDL', 'toVerilog', '_slicesigs',
-                 '_numeric', '_assign', '_seq'
+                 '_numeric', '_assign', '_seq', '_forced'
                  )
 
     def __init__(self, val=None):
@@ -189,6 +189,7 @@ class _Signal:
         self._tracing = 0
         self._assign = None
         self._seq = False
+        self._forced = None
         sim._signals.append(self)
 
     def _clear(self):
@@ -201,11 +202,14 @@ class _Signal:
         self._read = False  # dont clear self._used
         self._inList = None
         self._numeric = True
+        self._forced = None
         for s in self._slicesigs:
             s._clear()
 
     def _update(self):
         val, next = self._val, self._next
+        if self._forced is not None:
+            next = self._forced
         if val != next:
             waiters = self._eventWaiters[:]
             del self._eventWaiters[:]
@@ -247,6 +251,29 @@ class _Signal:
         if isinstance(val, _Signal):
             val = val._val
         self._setNextVal(val)
+        sim._siglist.append(self)
+
+    def force(self, val):
+        """Force the signal to val, as a VHDL force: it keeps val whatever
+        its drivers assign, until release(). Its drivers' assignments are
+        kept, and release() gives the last one. For test benches; converted
+        to a VHDL-2008 external-name force and a Verilog force."""
+        if isinstance(val, _Signal):
+            val = val._val
+        driven = self._next
+        self._next = deepcopy(driven)
+        try:
+            self._setNextVal(val)
+            forced = self._next
+        finally:
+            self._next = driven
+        self._forced = forced
+        sim._siglist.append(self)
+
+    def release(self):
+        """End a force(): the signal takes the value its drivers last
+        assigned."""
+        self._forced = None
         sim._siglist.append(self)
 
     # support for the 'posedge' attribute
