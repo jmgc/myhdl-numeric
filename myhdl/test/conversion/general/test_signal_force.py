@@ -171,3 +171,91 @@ def test_force_functions_verilog():
         assert conversion.verify(bench_force_functions) == 0
     finally:
         toVerilog.initial_values = old
+
+
+def test_force_root_is_top_entity():
+    # toVHDL.name names the files; the top entity keeps its function's name,
+    # so the external name starts there.
+    if _simulators[conversion.verify.simulator].hdl != "VHDL":
+        pytest.skip("VHDL")
+    old = toVHDL.name
+    try:
+        toVHDL.name = "renamed_force"
+        toVHDL(bench_force_functions)
+    finally:
+        toVHDL.name = old
+    with open("renamed_force.vhd") as f:
+        text = f.read()
+    assert re.search(r'(?m)^entity bench_force_functions is', text)
+    assert "<< signal .bench_force_functions.U_U.U_U4.word" in text
+
+
+FORCE_PORT = {}
+
+
+def fp_src(clk, dout, din):
+    @always(clk.posedge)
+    def reg():
+        dout.next = din
+
+    return reg
+
+
+def fp_mem(clk, din, dout):
+    # word is declared here and driven through the output port of fp_src
+    word = Signal(uintba(0, 4))
+    FORCE_PORT['word'] = word
+    u = fp_src(clk, word, din)
+
+    @always_comb
+    def out():
+        dout.next = word
+
+    return u, out
+
+
+def bench_force_port():
+    clk = Signal(False)
+    din = Signal(uintba(0, 4))
+    dout = Signal(uintba(0, 4))
+    FORCE_PORT.clear()
+    u = fp_mem(clk, din, dout)
+    w = FORCE_PORT['word']
+
+    @instance
+    def clkgen():
+        while True:
+            yield delay(5)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(6):
+            din.next = i
+            if i == 2:
+                w.force(9)
+            if i == 4:
+                w.release()
+            yield clk.negedge
+            print(int(dout))
+        raise StopSimulation()
+
+    return u, clkgen, stimulus
+
+
+def test_force_declaring_entity():
+    # With std_logic_ports, fp_src also has an internal signal for its
+    # converted output port; the force names the signal where it is
+    # declared, in fp_mem, not that port copy.
+    if _simulators[conversion.verify.simulator].hdl != "VHDL":
+        pytest.skip("VHDL settings")
+    old = toVHDL.std_logic_ports
+    try:
+        toVHDL.std_logic_ports = True
+        assert conversion.verify(bench_force_port) == 0
+    finally:
+        toVHDL.std_logic_ports = old
+    with open("bench_force_port.vhd") as f:
+        text = f.read()
+    assert re.search(r'<< signal \.bench_force_port\.U_U\.word'
+                     r' : unsigned\(3 downto 0\) >> <= force', text)

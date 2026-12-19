@@ -1644,8 +1644,12 @@ class _ToVHDLConvertor:
         used_names = set()
         self.instance_entity.clear()
         # the root of the external names of Signal.force/release
-        _forceRoot[:] = [(name, entity) for entity, _ in
-                         hierarchy.entities_list if entity.level == 1][:1]
+        # (toVHDL.name names the files; the top entity keeps its own name)
+        _forceRoot[:] = [
+            (_EntitySignature.fromEntityFrame(entity, p_entity.frame).name,
+             entity)
+            for entity, p_entity in hierarchy.entities_list
+            if entity.level == 1][:1]
 
         for entity, p_entity in hierarchy.entities_list:
             sfile = StringIO()
@@ -2500,16 +2504,20 @@ _forceRoot = []
 def _externalName(sig):
     """The VHDL-2008 external name of a signal forced by the test bench:
     << signal .top.U_a.U_b.name : type >>, through the instance labels down
-    to the deepest entity that declares it."""
+    to the entity that declares it.  An entity that has the signal as a
+    port (with std_logic_ports, the internal copy of a converted port) is
+    passed over: forcing there would not name the signal's own copy."""
     if not _forceRoot:
         raise ToVHDLError("force/release: no top entity")
     top_name, top = _forceRoot[0]
     found = []
 
     def walk(entity, path):
+        is_port = any(getattr(port, 'signal', None) is sig
+                      for port in entity.ports_dict.values())
         for s in entity.architecture.sigs_dict.values():
             if s.signal is sig:
-                found.append((len(path), path, s.name))
+                found.append((is_port, len(path), path, s.name))
         for unit_name, component in entity.architecture.components.items():
             if component.entity.ports_list:
                 walk(component.entity, path + ["U_%s" % unit_name])
@@ -2518,8 +2526,11 @@ def _externalName(sig):
     if not found:
         raise ToVHDLError("force/release: signal not declared in the "
                           "design: %s" % getattr(sig, '_name', sig))
-    found.sort(key=lambda x: x[0])
-    _, path, name = found[-1]
+    declared = [f for f in found if not f[0]]
+    if declared:
+        _, _, path, name = min(declared, key=lambda x: x[1])
+    else:
+        _, _, path, name = max(found, key=lambda x: x[1])
     vhd = inferVhdlObj(sig)
     return "<< signal .%s : %s >>" % (".".join([top_name] + path + [name]),
                                       vhd.toStr(True)), vhd
