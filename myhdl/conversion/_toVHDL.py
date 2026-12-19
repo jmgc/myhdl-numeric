@@ -1088,8 +1088,10 @@ class vhd_signal:
                 w = len(a)
             lo = hi - w
             target = sig._name
+            # an undriven, unnamed source holds its initial value
+            named = sig._named_source(a, hi, lo, w, "VHDL")
             if w == 1:
-                if isinstance(a, _Signal):
+                if named:
                     # isinstance(a._type , bool): <- doesn't work
                     if a._type == bool:
                         target_slice = vhd_slice(lo)
@@ -1104,7 +1106,7 @@ class vhd_signal:
                     source = vhd_std_logic().literal(ini[lo])
                     source_slice = None
             else:
-                if isinstance(a, _Signal):
+                if named:
                     target_slice = vhd_slice(hi, lo)
                     source = a._name
                     source_slice = None

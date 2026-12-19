@@ -222,6 +222,23 @@ class ConcatSignal(_ShadowSignal):
         for s in self._sigargs:
             s._markUsed()
 
+    def _named_source(self, a, hi, lo, w, hdl):
+        """Whether source a is a signal with an HDL name. A signal that
+        nothing drives or reads keeps no name: its bits then hold its
+        initial value, which _initval already has, as for a constant."""
+        if not isinstance(a, _Signal):
+            return False
+        if a._name is not None:
+            return True
+        from .conversion._misc import _error
+        from . import ToVHDLWarning, ToVerilogWarning
+        category = ToVHDLWarning if hdl == "VHDL" else ToVerilogWarning
+        where = "%s[%s]" % (self._name, lo) if w == 1 else \
+            "%s[%s:%s]" % (self._name, hi, lo)
+        warnings.warn("%s: %s" % (_error.UndrivenSignal, where),
+                      category=category)
+        return False
+
     def toVHDL(self):
         lines = []
         if self._is_bitarray:
@@ -235,8 +252,9 @@ class ConcatSignal(_ShadowSignal):
             else:
                 w = len(a)
             lo = hi - w
+            named = self._named_source(a, hi, lo, w, "VHDL")
             if w == 1:
-                if isinstance(a, _Signal):
+                if named:
                     # isinstance(a._type , bool): <- doesn't work
                     if a._type == bool:
                         lines.append("%s(%s) <= %s;" %
@@ -248,7 +266,7 @@ class ConcatSignal(_ShadowSignal):
                     lines.append("%s(%s) <= '%s';" %
                                  (self._name, lo, bin(ini[lo])))
             else:
-                if isinstance(a, _Signal):
+                if named:
                     lines.append("%s(%s-1 downto %s) <= %s;" %
                                  (self._name, hi, lo, a._name))
                 else:
@@ -267,8 +285,9 @@ class ConcatSignal(_ShadowSignal):
             else:
                 w = len(a)
             lo = hi - w
+            named = self._named_source(a, hi, lo, w, "Verilog")
             if w == 1:
-                if isinstance(a, _Signal):
+                if named:
                     if a._type == bool:
                         lines.append("assign %s[%s] = %s;" %
                                      (self._name, lo, a._name))
@@ -279,7 +298,7 @@ class ConcatSignal(_ShadowSignal):
                     lines.append("assign %s[%s] = 'b%s;" %
                                  (self._name, lo, bin(ini[lo])))
             else:
-                if isinstance(a, _Signal):
+                if named:
                     lines.append("assign %s[%s-1:%s] = %s;" %
                                  (self._name, hi, lo, a._name))
                 else:
