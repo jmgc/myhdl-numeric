@@ -97,11 +97,15 @@ def test_skipname_two_levels():
     assert verify(sk_bench(2)) == 0
 
 
-def test_skipname_vcd(tmp_path, monkeypatch):
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("levels", [1, 2])
+def test_skipname_vcd(tmp_path, monkeypatch, levels):
     monkeypatch.setattr(traceSignals, "directory", None)
     monkeypatch.setattr(traceSignals, "name", None)
     monkeypatch.chdir(tmp_path)
-    t = sk_bench(1)
+    t = sk_bench(levels)
     t.config_sim(trace=True)
     t.run_sim()
     t.quit_sim()
@@ -149,3 +153,20 @@ def test_skipname_own_names():
     assert "entity sk_attr_top is" in text
     assert "b <= (m + o_k);" in text
     assert "m <= a;" in text
+
+
+@block
+def sk_forgotten(clk, a, b, c):
+    # u_lost is created but not returned: an error, as for a normal block
+    u_lost = sk_wrap(clk, a, b)
+    u_kept = sk_wrap(clk, a, c)
+    return u_kept
+
+
+def test_skipname_not_returned():
+    import pytest
+    from myhdl import ExtractHierarchyError
+    clk = Signal(bool(0))
+    a, b, c = [Signal(intbv(0)[8:]) for _ in range(3)]
+    with pytest.raises(ExtractHierarchyError, match="u_lost"):
+        toVHDL(sk_forgotten(clk, a, b, c))

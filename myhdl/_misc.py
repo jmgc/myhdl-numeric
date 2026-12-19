@@ -59,7 +59,8 @@ def _check_instances(inst, error):
     error_str = "\n{}:{}\nIn block {} there is an instance not returned: {}"
     insts = set(k for k, v in _get_instances(inst.frame.f_locals).items()
                 if not (isinstance(v, (list, tuple, set)) and len(v) == 0)
-                and not getattr(v, 'skipname', False))
+                # a skipname block that was returned was lifted into inst
+                and id(v) not in getattr(inst, '_lifted_ids', ()))
     returned = set(sub[0] for sub in inst.subs)
     insts -= returned
     if insts:

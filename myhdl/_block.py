@@ -265,6 +265,7 @@ class _Block:
         # skipname blocks are flattened into this block
         self._skipped_codes = []
         self._skipped_frames = []
+        self._lifted_ids = set()  # skipname blocks returned, hence lifted
         self.obj = self._lift_skipped(obj)
         self.subs = []
         self._revise_objs()
@@ -306,6 +307,7 @@ class _Block:
         lifted = []
         for o in objs:
             if isinstance(o, _Block) and o.skipname:
+                self._lifted_ids.add(id(o))
                 self._skipped_codes.append(o.func.__code__)
                 self._skipped_codes.extend(o._skipped_codes)
                 # outer levels first: their names win when locals are merged
@@ -528,6 +530,7 @@ class _Block:
         """
         # workaround: elaborate again for the side effect on signal attributes
         _simulator.clear()
+        self._reset_conversion_marks()
 
         if getattr(self, 'isHdlClass', False):
             # HdlClass.convert() replaced args by the ports; hdl() takes none
@@ -537,6 +540,49 @@ class _Block:
         # reset number of calls in all blocks
         for b in _simulator._blocks:
             b.calls = 0
+
+    def _reset_conversion_marks(self):
+        """Forget the names and drivers an earlier conversion gave the
+        signals of this hierarchy: the converters keep the user's block
+        objects, so their signals would otherwise look driven twice."""
+        from ._instance import _Instantiator
+        from ._openport import OpenPort
+        seen = set()
+
+        def reset(v):
+            if isinstance(v, _Signal):
+                sigs = (v,)
+            elif _isListOfSigs(v):
+                sigs = v
+            else:
+                return
+            for sig in sigs:
+                if id(sig) in seen:
+                    continue
+                seen.add(id(sig))
+                sig._name = None
+                sig._driven = None
+                if not isinstance(sig, OpenPort):
+                    sig._read = False
+
+        stack = [self]
+        visited = set()
+        while stack:
+            inst = stack.pop()
+            if id(inst) in visited:
+                continue
+            visited.add(id(inst))
+            if isinstance(inst, _Block):
+                for v in (inst.symdict or {}).values():
+                    reset(v)
+                for v in inst.args:
+                    reset(v)
+                for v in inst.kwargs.values():
+                    reset(v)
+                stack.extend(sub for _, sub in inst.subs)
+            elif isinstance(inst, _Instantiator):
+                for v in list(inst.sigdict.values()) + list(inst.losdict.values()):
+                    reset(v)
 
     def verify_convert(self):
         from .conversion import verify
