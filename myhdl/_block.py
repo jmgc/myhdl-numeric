@@ -468,8 +468,11 @@ class _Block:
 
     def run_sim(self, duration=None, quiet=0):
         from ._Simulation import Simulation
-        _simulator.clear()
         if self.sim is None:
+            # clean start, but keep a trace opened by config_sim(trace=True)
+            tracing, tf = _simulator._tracing, _simulator._tf
+            _simulator.clear()
+            _simulator._tracing, _simulator._tf = tracing, tf
             sim = self
             # if self._config_sim['trace']:
             #    sim = myhdl.traceSignals(self)

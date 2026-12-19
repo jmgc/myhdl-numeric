@@ -66,8 +66,9 @@ class _TraceSignalsClass:
         self.filename = None
 
     def __call__(self, dut, *args, **kwargs):
+        is_block = isinstance(dut, _Block)
         if _simulator._tracing:
-            return dut(*args, **kwargs)  # skip
+            return dut if is_block else dut(*args, **kwargs)  # skip
         else:
             # clean start
             sys.setprofile(None)
@@ -75,7 +76,7 @@ class _TraceSignalsClass:
         if _toVerilog._converting:
             raise TraceSignalsError("Cannot use traceSignals while"
                                     " converting to Verilog")
-        if not callable(dut):
+        if not is_block and not callable(dut):
             raise TraceSignalsError(_error.ArgType, "got %s" % type(dut))
         if _simulator._tracing:
             raise TraceSignalsError(_error.MultipleTraces)
@@ -83,7 +84,7 @@ class _TraceSignalsClass:
         _simulator._tracing = 1
         try:
             if self.name is None:
-                name = dut.__name__
+                name = dut.func.__name__ if is_block else dut.__name__
             else:
                 name = str(self.name)
             if name is None:
@@ -94,7 +95,10 @@ class _TraceSignalsClass:
             else:
                 directory = self.directory
 
-            h = _HierExtr(name, dut, *args, **kwargs)
+            if is_block:
+                h = _HierExtr(name, dut)
+            else:
+                h = _HierExtr(name, dut, *args, **kwargs)
             vcdpath = os.path.join(directory, name + ".vcd")
             if path.exists(vcdpath):
                 backup = vcdpath + '.' + str(path.getmtime(vcdpath))
@@ -105,10 +109,11 @@ class _TraceSignalsClass:
             _simulator._tf = vcdfile
             _writeVcdHeader(vcdfile, self.timescale)
             _writeVcdSigs(vcdfile, h.hierarchy, self.tracelists)
-        finally:
+        except BaseException:
             _simulator._tracing = 0
+            raise
 
-        return h.top
+        return dut if is_block else h.top
 
 
 traceSignals = _TraceSignalsClass()

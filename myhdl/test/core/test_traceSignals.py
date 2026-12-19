@@ -189,3 +189,73 @@ class TestTraceSigs:
         assert not path.exists(psub)
         assert path.exists(pdutd)
         assert not path.exists(psubd)
+
+
+# @block designs (upstream API: config_sim(trace=True))
+
+from myhdl import block, always, always_comb, StopSimulation
+
+
+@block
+def blk_inv(a, b):
+    @always_comb
+    def comb():
+        b.next = not a
+    return comb
+
+
+class BlkObj:
+    @block
+    def hdl(self, a, b):
+        @always_comb
+        def comb():
+            b.next = a
+        return comb
+
+
+@block
+def blk_top():
+    a = Signal(bool(0))
+    b = Signal(bool(0))
+    c = Signal(bool(0))
+    u_inv = blk_inv(a, b)
+    obj = BlkObj()
+    u_o = obj.hdl(b, c)
+
+    @instance
+    def stim():
+        for v in (0, 1, 0):
+            a.next = v
+            yield delay(10)
+        raise StopSimulation
+    return u_inv, u_o, stim
+
+
+def _scopes(vcd):
+    with open(vcd) as f:
+        return [line.split()[2] for line in f if line.startswith("$scope")]
+
+
+def test_trace_block(vcd_dir, monkeypatch):
+    monkeypatch.setattr(traceSignals, "directory", None)
+    t = blk_top()
+    t.config_sim(trace=True)
+    t.run_sim()
+    t.quit_sim()
+    assert sorted(_scopes("blk_top.vcd")) == ["blk_top", "u_inv", "u_o"]
+    with open("blk_top.vcd") as f:
+        times = [l for l in f if l.startswith("#")]
+    # value changes are dumped after time 0, so tracing stayed on
+    assert len(times) > 1
+
+
+def test_trace_method_block_signals(vcd_dir, monkeypatch):
+    monkeypatch.setattr(traceSignals, "directory", None)
+    t = blk_top()
+    t.config_sim(trace=True)
+    t.run_sim()
+    t.quit_sim()
+    with open("blk_top.vcd") as f:
+        text = f.read()
+    u_o = text[text.index("$scope module u_o"):]
+    assert " a $end" in u_o and " b $end" in u_o
