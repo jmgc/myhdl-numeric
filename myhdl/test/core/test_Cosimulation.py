@@ -23,7 +23,14 @@
 import gc
 import os
 import random
+import shlex
 import sys
+
+if __name__ == '__main__':
+    # Run as the fake simulator: import the myhdl this file belongs to,
+    # whether or not a myhdl package is installed.
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.dirname(os.path.abspath(__file__))))))
 
 from myhdl import Signal
 from myhdl._Cosimulation import Cosimulation, CosimulationError, _error
@@ -36,7 +43,8 @@ random.seed(1)  # random, but deterministic
 MAXLINE = 4096
 
 
-exe = "python {0} ".format(os.path.abspath(__file__))
+exe = "{0} {1} ".format(shlex.quote(sys.executable),
+                        shlex.quote(os.path.abspath(__file__)))
 
 fromSignames = ['a', 'bb', 'ccc']
 fromSizes = [1, 11, 63]
