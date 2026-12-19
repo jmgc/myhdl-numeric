@@ -9,7 +9,7 @@ class HdlObj(object):
         pass
 
     @block
-    def method_func(self, clk, srst, x, y):
+    def method_block_func(self, clk, srst, x, y):
         z = Signal(intbv(0, min=y.min, max=y.max))
         ifx = self._mfunc(x, z)
 
@@ -48,7 +48,7 @@ class HdlObjObj(object):
         pass
 
     @block
-    def method_func(self, clk, srst, x, y):
+    def method_block_func(self, clk, srst, x, y):
         z1 = Signal(intbv(0, min=y.min, max=y.max))
         z2 = Signal(intbv(0, min=y.min, max=y.max))
         hobj = HdlObj()
@@ -73,7 +73,7 @@ class HdlObjAttrSimple(object):
         self.Constant = 3
 
     @block
-    def method_func(self, clk, srst, x, y):
+    def method_block_func(self, clk, srst, x, y):
 
         # limitation for class method conversion, the object attributes
         # can only be used/accessed during elaboration.
@@ -96,7 +96,7 @@ class HdlObjNotSelf(object):
         pass
 
     @block
-    def method_func(this, clk, srst, x, y):
+    def method_block_func(this, clk, srst, x, y):
 
         @always(clk.posedge)
         def hdl():
@@ -114,7 +114,7 @@ def test_hdlobj():
     x = Signal(intbv(0, min=0, max=16))
     y = Signal(intbv(0, min=0, max=16))
     hdlobj_inst = HdlObj()
-    hdlobj_inst.method_func(clk, srst, x, y).analyze_convert()
+    hdlobj_inst.method_block_func(clk, srst, x, y).analyze_convert()
 
 
 def test_hdlobjobj():
@@ -123,7 +123,7 @@ def test_hdlobjobj():
     x = Signal(intbv(0, min=0, max=16))
     y = Signal(intbv(0, min=0, max=16))
     hdlobj_inst = HdlObjObj()
-    hdlobj_inst.method_func(clk, srst, x, y).analyze_convert()
+    hdlobj_inst.method_block_func(clk, srst, x, y).analyze_convert()
 
 
 def test_hdlobjattrsimple():
@@ -132,7 +132,7 @@ def test_hdlobjattrsimple():
     x = Signal(intbv(0, min=0, max=16))
     y = Signal(intbv(0, min=0, max=16))
     hdlobj_inst = HdlObjAttrSimple()
-    hdlobj_inst.method_func(clk, x, srst, y).analyze_convert()
+    hdlobj_inst.method_block_func(clk, x, srst, y).analyze_convert()
 
 
 def test_hdlobjnotself():
@@ -142,7 +142,7 @@ def test_hdlobjnotself():
     y = Signal(intbv(0, min=0, max=16))
     hdlobj_inst = HdlObjNotSelf()
     try:
-        hdlobj_inst.method_func(clk, x, srst, y).analyze_convert()
+        hdlobj_inst.method_block_func(clk, x, srst, y).analyze_convert()
     except ConversionError as e:
         assert e.kind == _error.NotSupported
     else:
