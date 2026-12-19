@@ -63,6 +63,13 @@ class Simulation:
         _simulator._time = 0
         arglist = _flatten_block(*args)
         self._waiters, self._cosim = _makeWaiters(arglist)
+        # shadow signals of @block designs: the global signal list may have
+        # been cleared since they were made (run_sim(), conversions)
+        known = set(id(w) for w in self._waiters)
+        for w in _blockShadowWaiters(args):
+            if id(w) not in known:
+                known.add(id(w))
+                self._waiters.append(w)
         if not self._cosim and _simulator._cosim:
             warn("Cosimulation not registered as Simulation argument")
         self._finished = False
@@ -197,6 +204,19 @@ class Simulation:
                     self._finalize()
                 # now reraise the exception
                 raise
+
+
+def _blockShadowWaiters(args):
+    from ._block import _Block
+    waiters = []
+    stack = list(args)
+    while stack:
+        arg = stack.pop()
+        if isinstance(arg, _Block):
+            waiters.extend(arg._shadow_waiters())
+        elif isinstance(arg, (list, tuple, set)):
+            stack.extend(arg)
+    return waiters
 
 
 def _makeWaiters(arglist):

@@ -545,11 +545,20 @@ class _Block:
         """Forget the names and drivers an earlier conversion gave the
         signals of this hierarchy: the converters keep the user's block
         objects, so their signals would otherwise look driven twice."""
-        from ._instance import _Instantiator
         from ._openport import OpenPort
+        for sig in self._hierarchy_signals():
+            sig._name = None
+            sig._driven = None
+            if not isinstance(sig, OpenPort):
+                sig._read = False
+
+    def _hierarchy_signals(self):
+        """Every signal of this hierarchy (block locals, arguments and the
+        generators' signals), each once."""
+        from ._instance import _Instantiator
         seen = set()
 
-        def reset(v):
+        def sigs_of(v):
             if isinstance(v, _Signal):
                 sigs = (v,)
             elif _isListOfSigs(v):
@@ -557,13 +566,9 @@ class _Block:
             else:
                 return
             for sig in sigs:
-                if id(sig) in seen:
-                    continue
-                seen.add(id(sig))
-                sig._name = None
-                sig._driven = None
-                if not isinstance(sig, OpenPort):
-                    sig._read = False
+                if id(sig) not in seen:
+                    seen.add(id(sig))
+                    yield sig
 
         stack = [self]
         visited = set()
@@ -573,16 +578,40 @@ class _Block:
                 continue
             visited.add(id(inst))
             if isinstance(inst, _Block):
-                for v in (inst.symdict or {}).values():
-                    reset(v)
-                for v in inst.args:
-                    reset(v)
-                for v in inst.kwargs.values():
-                    reset(v)
+                values = list((inst.symdict or {}).values())
+                values += list(inst.args) + list(inst.kwargs.values())
                 stack.extend(sub for _, sub in inst.subs)
             elif isinstance(inst, _Instantiator):
-                for v in list(inst.sigdict.values()) + list(inst.losdict.values()):
-                    reset(v)
+                values = list(inst.sigdict.values()) + \
+                    list(inst.losdict.values())
+            else:
+                continue
+            for v in values:
+                yield from sigs_of(v)
+
+    def _shadow_waiters(self):
+        """The waiters that update the shadow signals (slices, ConcatSignal,
+        TristateSignal) of this hierarchy, with the shadow signals they are
+        built from. The simulator's global signal list loses them when
+        run_sim() or a conversion clears it."""
+        from ._ShadowSignal import _ShadowSignal, _SliceSignal, ConcatSignal
+        waiters, seen = [], set()
+        stack = [s for s in self._hierarchy_signals()
+                 if isinstance(s, _ShadowSignal)]
+        while stack:
+            sig = stack.pop()
+            if id(sig) in seen:
+                continue
+            seen.add(id(sig))
+            waiters.append(sig._waiter)
+            if isinstance(sig, _SliceSignal):
+                sources = (sig._sig,)
+            elif isinstance(sig, ConcatSignal):
+                sources = sig._args
+            else:
+                sources = ()
+            stack.extend(s for s in sources if isinstance(s, _ShadowSignal))
+        return waiters
 
     def verify_convert(self):
         from .conversion import verify
