@@ -61,8 +61,17 @@ def _check_instances(inst, error):
                 if not (isinstance(v, (list, tuple, set)) and len(v) == 0)
                 # a skipname block that was returned was lifted into inst
                 and id(v) not in getattr(inst, '_lifted_ids', ()))
-    returned = set(sub[0] for sub in inst.subs)
-    insts -= returned
+    # compare objects, not names: an explicit .name replaces the local name
+    returned = set(id(sub[1]) for sub in inst.subs)
+
+    def _returned(v):
+        if id(v) in returned or v is inst.obj:
+            return True
+        return isinstance(v, (list, tuple, set)) and \
+            all(_returned(e) for e in v)
+
+    f_locals = inst.frame.f_locals
+    insts = set(k for k in insts if not _returned(f_locals[k]))
     if insts:
         file = inst.frame.f_code.co_filename
         line = inst.frame.f_lineno
