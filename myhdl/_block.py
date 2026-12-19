@@ -322,13 +322,16 @@ class _Block:
         usedsigdict = {}
         usedlosdict = {}
         self.symdict = {}
-        for inst in self.subs:
+        for _, inst in self.subs:
             # the symdict of a block instance is defined by
             # the call context of its instantiations
             if isinstance(inst, Cosimulation):
                 continue  # ignore
             if not self.symdict:
-                self.symdict = inst[1].callinfo.symdict
+                # the call info holds the locals at the time of the call; locals
+                # defined after it (e.g. a ROM tuple) are only in the frame
+                self.symdict = dict(inst.callinfo.symdict)
+                self.symdict.update(inst.callinfo.frame.f_locals)
             if isinstance(inst, _Instantiator):
                 usedsigdict.update(inst.sigdict)
                 usedlosdict.update(inst.losdict)

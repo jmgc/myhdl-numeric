@@ -37,6 +37,8 @@ import warnings
 import myhdl
 from .. import ToVerilogError, ToVerilogWarning
 from .._block import _Block
+from .._misc import isboundmethod
+from .._util import _flatten_block
 from .._concat import concat
 from .._intbv import intbv
 from .._modbv import modbv
@@ -170,16 +172,20 @@ class _ToVerilogConvertor:
             sys.setprofile(None)
         if _simulator._tracing:
             raise ToVerilogError("Cannot use toVerilog while tracing signals")
-        if not callable(func):
+        is_block = isinstance(func, _Block)
+        if not is_block and not callable(func):
             raise ToVerilogError(_error.FirstArgType, "got %s" % type(func))
 
         _converting = 1
         if self.name is None:
-            name = func.__name__
+            name = func.func.__name__ if is_block else func.__name__
         else:
             name = str(self.name)
         try:
-            h = _HierExtr(name, func, *args, **kwargs)
+            if is_block:
+                h = _HierExtr(name, func)
+            else:
+                h = _HierExtr(name, func, *args, **kwargs)
         finally:
             _converting = 0
 
@@ -197,17 +203,28 @@ class _ToVerilogConvertor:
         ### initialize properly ###
         _genUniqueSuffix.reset()
 
-        arglist = self._flatten(h.top)
+        if is_block:
+            arglist = self._flatten(_flatten_block(func))
+        else:
+            arglist = self._flatten(h.top)
         # print h.top
         _checkArgs(arglist)
         genlist = _analyzeGens(arglist, h.absnames)
         siglist, memlist, romlist = _analyzeSigs(h.hierarchy)
         _annotateTypes(genlist)
 
-        intf = _analyzeTopFunc(func, *args, **kwargs)
+        if is_block:
+            # _analyzeTopFunc expects the arguments of the call frame, which
+            # include self for a method
+            top_args = func.args
+            if isboundmethod(func.func):
+                top_args = (func.func.__self__,) + tuple(top_args)
+            intf = _analyzeTopFunc(func.func, *top_args, **func.kwargs)
+            doc = _makeDoc(inspect.getdoc(func.func))
+        else:
+            intf = _analyzeTopFunc(func, *args, **kwargs)
+            doc = _makeDoc(inspect.getdoc(func))
         intf.name = name
-
-        doc = _makeDoc(inspect.getdoc(func))
 
         self._convert_filter(h, intf, siglist, memlist, genlist)
 
@@ -238,7 +255,7 @@ class _ToVerilogConvertor:
         ### clean-up properly ###
         self._cleanup(siglist, memlist)
 
-        return h.top
+        return func if is_block else h.top
 
     def _cleanup(self, siglist, memlist):
         # clean up signals

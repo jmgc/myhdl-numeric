@@ -282,6 +282,17 @@ class _GenerateHierarchy:
         self._enumTypeDict = {}
 
     def __call__(self, h, stdLogicPorts):
+        # The conversion replaces each entity's .obj by its own generators.
+        # Put the user's objects back afterwards, so that a block can still be
+        # simulated after it has been converted (verify does exactly that).
+        saved_objs = [(inst, inst.obj) for inst in self._flatten(h.hierarchy[:])]
+        try:
+            return self._convert(h, stdLogicPorts)
+        finally:
+            for inst, obj in saved_objs:
+                inst.obj = obj
+
+    def _convert(self, h, stdLogicPorts):
         from .._extractHierarchy import _Instance
         p_entity_dict = {}
         p_offsprings_dict = {}
