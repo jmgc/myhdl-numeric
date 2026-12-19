@@ -548,8 +548,11 @@ def slice_actual_bench():
 
 
 def test_slice_actual_indexes_from_zero():
-    # A slice loc(12, 8) given to a port: din[0] is loc[8].
-    _verify(slice_actual_bench, True)
+    # A slice loc(12, 8) given to a port: din[0] is loc[8].  The slice is
+    # read-only, so the port is an input: as an output it would drive
+    # loc(11 downto 8) too (Questa then prints 0 for every value).
+    text = _verify(slice_actual_bench, True)
+    assert re.search(r'din: in unsigned\(3 downto 0\);', text)
 
 
 def test_slice_actual_verilog():

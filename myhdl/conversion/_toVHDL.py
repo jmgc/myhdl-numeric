@@ -41,7 +41,7 @@ from types import GeneratorType
 
 from .. import ToVHDLError, ToVHDLWarning, ConversionError
 from .. import __version__
-from .._ShadowSignal import ConcatSignal
+from .._ShadowSignal import ConcatSignal, _ShadowSignal
 from .._ShadowSignal import _TristateSignal, _TristateDriver
 from .._Signal import _Signal, _WaiterList, _SliceSignal, _isListOfSigs
 from .._openport import OpenPort
@@ -849,9 +849,14 @@ class _GenerateHierarchy:
                     sl._setName('VHDL')
             else:
                 final_name = port.name
-            if s._driven and not (isinstance(s, _Signal) and
-                                  isinstance(s._assign, _Signal) and
-                                  s._assign._driven is None):
+            # a shadow signal port (slice, concat) is read-only: its source
+            # is outside the entity, so the port is an input
+            shadow = isinstance(s, _ShadowSignal) and \
+                not isinstance(s, _TristateSignal)
+            if s._driven and not shadow and \
+                    not (isinstance(s, _Signal) and
+                         isinstance(s._assign, _Signal) and
+                         s._assign._driven is None):
                 if s._read and isinstance(ds, _TristateSignal):
                     port_direction = "inout"
                 else:
