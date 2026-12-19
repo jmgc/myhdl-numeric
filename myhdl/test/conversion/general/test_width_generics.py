@@ -552,6 +552,23 @@ def test_slice_actual_indexes_from_zero():
     _verify(slice_actual_bench, True)
 
 
+def test_slice_actual_verilog():
+    # Flattened, din[0] is loc[8]: a single index on the root signal, not
+    # loc[12-1:8][0], which Verilog rejects.
+    if _simulators[conversion.verify.simulator].hdl != "Verilog":
+        pytest.skip("Verilog feature")
+    from myhdl import toVerilog
+    old = toVerilog.initial_values
+    try:
+        toVerilog.initial_values = True  # clk starts at 0, not x
+        assert conversion.verify(slice_actual_bench) == 0
+    finally:
+        toVerilog.initial_values = old
+    with open("slice_actual_bench.v") as f:
+        text = f.read()
+    assert "loc[12-1:8][" not in text
+
+
 def list_sink(dout, regs, clk):
     @always(clk.posedge)
     def logic():

@@ -49,7 +49,7 @@ from .._extractHierarchy import (_HierExtr, _isMem, _getMemInfo, _MemInfo,
                                  _UserVerilogCode)
 from .._instance import _Instantiator
 from .._Signal import _Signal, posedge, negedge
-from .._ShadowSignal import _TristateSignal, _TristateDriver
+from .._ShadowSignal import _TristateSignal, _TristateDriver, _SliceSignal
 from ..conversion._misc import (_error, _kind, _context,
                                 _ConversionMixin, _Label, _genUniqueSuffix, _isConstant)
 from ..conversion._analyze import (_analyzeSigs, _analyzeGens, _analyzeTopFunc,
@@ -641,6 +641,21 @@ nameconstant_map = {
     False: "1'b0",
     None: "'bz"
 }
+
+
+
+def _rangedSlice(node):
+    """(root name, left, right) when node names a ranged slice signal
+    (sig(left, right)), whose Verilog name is a part-select that cannot be
+    indexed again; None otherwise."""
+    obj = getattr(node, 'obj', None)
+    if not isinstance(node, ast.Name) or not isinstance(obj, _SliceSignal) \
+            or obj._right is None:
+        return None
+    root, left, right = obj._root()
+    if root._name is None:
+        return None
+    return root._name, left, right
 
 
 class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
@@ -1483,8 +1498,30 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         if addSignBit:
             self.write("$signed({1'b0, ")
         self.context = None
-        self.visit(node.value)
         lower, upper = node.slice.lower, node.slice.upper
+        root = _rangedSlice(node.value)
+        if root is not None and not (lower is None and upper is None):
+            # a slice of a ranged slice signal: slice its root signal
+            name, left, right = root
+            self.write("%s[" % name)
+            if lower is None:
+                self.write("%s" % left)
+            else:
+                self.write("(")
+                self.visit(lower)
+                self.write(")+%s" % right)
+            self.write("-1:")
+            if upper is None:
+                self.write("%s" % right)
+            else:
+                self.write("(")
+                self.visit(upper)
+                self.write(")+%s" % right)
+            self.write("]")
+            if addSignBit:
+                self.write("})")
+            return
+        self.visit(node.value)
         # special shortcut case for [:] slice
         if lower is None and upper is None:
             return
@@ -1521,13 +1558,20 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         if addSignBit:
             self.write("$signed({1'b0, ")
         self.context = None
-        self.visit(node.value)
-        self.write("[")
+        root = _rangedSlice(node.value)
+        if root is not None:
+            # an index of a ranged slice signal: index its root signal
+            self.write("%s[(" % root[0])
+        else:
+            self.visit(node.value)
+            self.write("[")
         # assert len(node.subs) == 1
         if sys.version_info >= (3, 9, 0):  # Python 3.9+: no ast.Index wrapper
             self.visit(node.slice)
         else:
             self.visit(node.slice.value)
+        if root is not None:
+            self.write(")+%s" % root[2])
         self.write("]")
         if addSignBit:
             self.write("})")
