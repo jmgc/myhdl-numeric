@@ -80,3 +80,22 @@ def test_generics():
 
 def test_no_generics_merges_equal_calls():
     _check(False, 2)
+
+
+@pytest.mark.parametrize("use_generics, entities", [(True, 1), (False, 2)])
+def test_instance_entity_lists_merged_calls(tmp_path, monkeypatch,
+                                            use_generics, entities):
+    """Every call is in toVHDL.instance_entity, also the calls that share
+    the entity of an earlier call."""
+    monkeypatch.chdir(tmp_path)
+    old = toVHDL.use_generics
+    try:
+        toVHDL.use_generics = use_generics
+        toVHDL(generics_bench)
+    finally:
+        toVHDL.use_generics = old
+    scaled_calls = {instance: entity
+                    for instance, entity in toVHDL.instance_entity.items()
+                    if entity.startswith("scaled")}
+    assert len(scaled_calls) == 3, toVHDL.instance_entity
+    assert len(set(scaled_calls.values())) == entities, scaled_calls

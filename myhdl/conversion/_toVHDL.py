@@ -1650,6 +1650,7 @@ class _ToVHDLConvertor:
             key = (signature.name, text)
             if key in text_names:
                 entity.vhdl_name = text_names[key]
+                self.instance_entity[entity.name] = entity.vhdl_name
                 continue
 
             entity_name = signature.name
