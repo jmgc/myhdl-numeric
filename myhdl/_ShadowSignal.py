@@ -84,39 +84,59 @@ class _SliceSignal(_ShadowSignal):
             set_next(self, sig[left:right])
             yield sig
 
+    def _root(self):
+        """The signal this slice chain is cut from, and this slice's bounds
+        in it: s(16, 8)(8, 4) is s(16, 12)."""
+        sig, left, right = self._sig, self._left, self._right
+        while isinstance(sig, _SliceSignal):
+            # a slice of a slice: its parent has a range, starting at
+            # parent._right in the parent's own parent
+            offset = sig._right
+            left += offset
+            if right is not None:
+                right += offset
+            sig = sig._sig
+        return sig, left, right
+
     def _setName(self, hdl):
-        if self._right is None:
+        root, left, right = self._root()
+        if right is None:
             if hdl == 'Verilog':
-                self._name = "%s[%s]" % (self._sig._name, self._left)
+                self._name = "%s[%s]" % (root._name, left)
             else:
-                self._name = "%s(%s)" % (self._sig._name, self._left)
+                self._name = "%s(%s)" % (root._name, left)
         else:
             if hdl == 'Verilog':
-                self._name = "%s[%s-1:%s]" % (self._sig._name, self._left,
-                                              self._right)
+                self._name = "%s[%s-1:%s]" % (root._name, left, right)
             else:
-                self._name = "%s((%s-1) downto %s)" % (self._sig._name,
-                                                       self._left, self._right)
+                self._name = "%s((%s-1) downto %s)" % (root._name, left,
+                                                       right)
+        # slices of this slice
+        for sl in self._slicesigs:
+            sl._setName(hdl)
 
+    # up the slice chain to the root signal
     def _markRead(self):
         self._read = True
-        self._sig._read = True
+        self._sig._markRead()
 
     def _markUsed(self):
         self._used = True
-        self._sig._used = True
+        self._sig._markUsed()
 
     def toVerilog(self):
-        if self._right is None:
-            return "assign %s = %s[%s];" % (self._name, self._sig._name, self._left)
+        root, left, right = self._root()
+        if right is None:
+            return "assign %s = %s[%s];" % (self._name, root._name, left)
         else:
-            return "assign %s = %s[%s-1:%s];" % (self._name, self._sig._name, self._left, self._right)
+            return "assign %s = %s[%s-1:%s];" % (self._name, root._name, left, right)
 
     def toVHDL(self):
-        if self._right is None:
-            return "%s <= %s(%s);" % (self._name, self._sig._name, self._left)
+        root, left, right = self._root()
+        if right is None:
+            return "%s <= %s(%s);" % (self._name, root._name, left)
         else:
-            return "%s <= %s((%s-1) downto %s);" % (self._name, self._sig._name, self._left, self._right)
+            return "%s <= %s((%s-1) downto %s);" % (self._name, root._name, left, right)
 
 
 class ConcatSignal(_ShadowSignal):
@@ -202,6 +222,23 @@ class ConcatSignal(_ShadowSignal):
         for s in self._sigargs:
             s._markUsed()
 
+    def _named_source(self, a, hi, lo, w, hdl):
+        """Whether source a is a signal with an HDL name. A signal that
+        nothing drives or reads keeps no name: its bits then hold its
+        initial value, which _initval already has, as for a constant."""
+        if not isinstance(a, _Signal):
+            return False
+        if a._name is not None:
+            return True
+        from .conversion._misc import _error
+        from . import ToVHDLWarning, ToVerilogWarning
+        category = ToVHDLWarning if hdl == "VHDL" else ToVerilogWarning
+        where = "%s[%s]" % (self._name, lo) if w == 1 else \
+            "%s[%s:%s]" % (self._name, hi, lo)
+        warnings.warn("%s: %s" % (_error.UndrivenSignal, where),
+                      category=category)
+        return False
+
     def toVHDL(self):
         lines = []
         if self._is_bitarray:
@@ -215,8 +252,9 @@ class ConcatSignal(_ShadowSignal):
             else:
                 w = len(a)
             lo = hi - w
+            named = self._named_source(a, hi, lo, w, "VHDL")
             if w == 1:
-                if isinstance(a, _Signal):
+                if named:
                     # isinstance(a._type , bool): <- doesn't work
                     if a._type == bool:
                         lines.append("%s(%s) <= %s;" %
@@ -228,7 +266,7 @@ class ConcatSignal(_ShadowSignal):
                     lines.append("%s(%s) <= '%s';" %
                                  (self._name, lo, bin(ini[lo])))
             else:
-                if isinstance(a, _Signal):
+                if named:
                     lines.append("%s(%s-1 downto %s) <= %s;" %
                                  (self._name, hi, lo, a._name))
                 else:
@@ -247,8 +285,9 @@ class ConcatSignal(_ShadowSignal):
             else:
                 w = len(a)
             lo = hi - w
+            named = self._named_source(a, hi, lo, w, "Verilog")
             if w == 1:
-                if isinstance(a, _Signal):
+                if named:
                     if a._type == bool:
                         lines.append("assign %s[%s] = %s;" %
                                      (self._name, lo, a._name))
@@ -259,7 +298,7 @@ class ConcatSignal(_ShadowSignal):
                     lines.append("assign %s[%s] = 'b%s;" %
                                  (self._name, lo, bin(ini[lo])))
             else:
-                if isinstance(a, _Signal):
+                if named:
                     lines.append("assign %s[%s-1:%s] = %s;" %
                                  (self._name, hi, lo, a._name))
                 else:

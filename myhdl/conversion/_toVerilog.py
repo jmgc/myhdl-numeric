@@ -37,6 +37,8 @@ import warnings
 import myhdl
 from .. import ToVerilogError, ToVerilogWarning
 from .._block import _Block
+from .._misc import isboundmethod
+from .._util import _flatten_block
 from .._concat import concat
 from .._intbv import intbv
 from .._modbv import modbv
@@ -47,7 +49,7 @@ from .._extractHierarchy import (_HierExtr, _isMem, _getMemInfo, _MemInfo,
                                  _UserVerilogCode)
 from .._instance import _Instantiator
 from .._Signal import _Signal, posedge, negedge
-from .._ShadowSignal import _TristateSignal, _TristateDriver
+from .._ShadowSignal import _TristateSignal, _TristateDriver, _SliceSignal
 from ..conversion._misc import (_error, _kind, _context,
                                 _ConversionMixin, _Label, _genUniqueSuffix, _isConstant)
 from ..conversion._analyze import (_analyzeSigs, _analyzeGens, _analyzeTopFunc,
@@ -170,16 +172,20 @@ class _ToVerilogConvertor:
             sys.setprofile(None)
         if _simulator._tracing:
             raise ToVerilogError("Cannot use toVerilog while tracing signals")
-        if not callable(func):
+        is_block = isinstance(func, _Block)
+        if not is_block and not callable(func):
             raise ToVerilogError(_error.FirstArgType, "got %s" % type(func))
 
         _converting = 1
         if self.name is None:
-            name = func.__name__
+            name = func.func.__name__ if is_block else func.__name__
         else:
             name = str(self.name)
         try:
-            h = _HierExtr(name, func, *args, **kwargs)
+            if is_block:
+                h = _HierExtr(name, func)
+            else:
+                h = _HierExtr(name, func, *args, **kwargs)
         finally:
             _converting = 0
 
@@ -197,17 +203,28 @@ class _ToVerilogConvertor:
         ### initialize properly ###
         _genUniqueSuffix.reset()
 
-        arglist = self._flatten(h.top)
+        if is_block:
+            arglist = self._flatten(_flatten_block(func))
+        else:
+            arglist = self._flatten(h.top)
         # print h.top
         _checkArgs(arglist)
         genlist = _analyzeGens(arglist, h.absnames)
         siglist, memlist, romlist = _analyzeSigs(h.hierarchy)
         _annotateTypes(genlist)
 
-        intf = _analyzeTopFunc(func, *args, **kwargs)
+        if is_block:
+            # _analyzeTopFunc expects the arguments of the call frame, which
+            # include self for a method
+            top_args = func.args
+            if isboundmethod(func.func):
+                top_args = (func.func.__self__,) + tuple(top_args)
+            intf = _analyzeTopFunc(func.func, *top_args, **func.kwargs)
+            doc = _makeDoc(inspect.getdoc(func.func))
+        else:
+            intf = _analyzeTopFunc(func, *args, **kwargs)
+            doc = _makeDoc(inspect.getdoc(func))
         intf.name = name
-
-        doc = _makeDoc(inspect.getdoc(func))
 
         self._convert_filter(h, intf, siglist, memlist, genlist)
 
@@ -238,7 +255,7 @@ class _ToVerilogConvertor:
         ### clean-up properly ###
         self._cleanup(siglist, memlist)
 
-        return h.top
+        return func if is_block else h.top
 
     def _cleanup(self, siglist, memlist):
         # clean up signals
@@ -336,14 +353,14 @@ def _writeSigDecls(f, intf, siglist, memlist, romlist):
         if not s._used:
             continue
 
+        if s._name.startswith('-- OpenPort'):
+            # do not write a signal declaration
+            continue
+
         if not check_correct_identifier(s._name):
             raise ToVerilogError(_error.ReservedWord, s._name)
 
         if s._name in intf.argnames:
-            continue
-
-        if s._name.startswith('-- OpenPort'):
-            # do not write a signal declaration
             continue
 
         r = _getRangeString(s)
@@ -626,6 +643,21 @@ nameconstant_map = {
 }
 
 
+
+def _rangedSlice(node):
+    """(root name, left, right) when node names a ranged slice signal
+    (sig(left, right)), whose Verilog name is a part-select that cannot be
+    indexed again; None otherwise."""
+    obj = getattr(node, 'obj', None)
+    if not isinstance(node, ast.Name) or not isinstance(obj, _SliceSignal) \
+            or obj._right is None:
+        return None
+    root, left, right = obj._root()
+    if root._name is None:
+        return None
+    return root._name, left, right
+
+
 class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
 
     def __init__(self, tree, buf):
@@ -881,6 +913,16 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
 
     def visit_Call(self, node):
         self.context = None
+        if hasattr(node, 'forced'):
+            # the design is one module: the forced signal is one of its own
+            sig, kind = node.forced
+            if kind == 'release':
+                self.write("release %s;" % sig._name)
+                return
+            self.write("force %s = " % sig._name)
+            self.visit(node.args[0])
+            self.write(";")
+            return
         fn = node.func
         # assert isinstance(fn, astNode.Name)
         f = self.getObj(fn)
@@ -1351,7 +1393,12 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 s = n
             elif isinstance(obj, _Signal):
                 addSignBit = isMixedExpr
-                s = str(obj)
+                # an unnamed signal gives its value, in decimal
+                # (str(intbv) is hex)
+                if obj._name is None and isinstance(obj._val, intbv):
+                    s = str(obj._val._val)
+                else:
+                    s = str(obj)
             elif _isMem(obj):
                 m = _getMemInfo(obj)
                 assert m.name
@@ -1451,8 +1498,30 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         if addSignBit:
             self.write("$signed({1'b0, ")
         self.context = None
-        self.visit(node.value)
         lower, upper = node.slice.lower, node.slice.upper
+        root = _rangedSlice(node.value)
+        if root is not None and not (lower is None and upper is None):
+            # a slice of a ranged slice signal: slice its root signal
+            name, left, right = root
+            self.write("%s[" % name)
+            if lower is None:
+                self.write("%s" % left)
+            else:
+                self.write("(")
+                self.visit(lower)
+                self.write(")+%s" % right)
+            self.write("-1:")
+            if upper is None:
+                self.write("%s" % right)
+            else:
+                self.write("(")
+                self.visit(upper)
+                self.write(")+%s" % right)
+            self.write("]")
+            if addSignBit:
+                self.write("})")
+            return
+        self.visit(node.value)
         # special shortcut case for [:] slice
         if lower is None and upper is None:
             return
@@ -1489,13 +1558,20 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         if addSignBit:
             self.write("$signed({1'b0, ")
         self.context = None
-        self.visit(node.value)
-        self.write("[")
+        root = _rangedSlice(node.value)
+        if root is not None:
+            # an index of a ranged slice signal: index its root signal
+            self.write("%s[(" % root[0])
+        else:
+            self.visit(node.value)
+            self.write("[")
         # assert len(node.subs) == 1
         if sys.version_info >= (3, 9, 0):  # Python 3.9+: no ast.Index wrapper
             self.visit(node.slice)
         else:
             self.visit(node.slice.value)
+        if root is not None:
+            self.write(")+%s" % root[2])
         self.write("]")
         if addSignBit:
             self.write("})")
@@ -1850,6 +1926,11 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         self.visit(node.value)
 
     def visit_Call(self, node):
+        if hasattr(node, 'forced'):
+            for arg in node.args:
+                self.visit(arg)
+            node.signed = False
+            return
         self.generic_visit(node)
         f = self.getObj(node.func)
         node.signed = False

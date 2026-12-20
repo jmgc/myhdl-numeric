@@ -98,11 +98,41 @@ def _getCallInfo():
     return _CallInfo(name, modctxt, symdict, frame)
 
 
+# ## I don't think this is the right place for uniqueifying the name.
+# ## This seems to me to be a conversion concern, not a block concern, and
+# ## there should not be the corresponding global state to be maintained here.
+# ## The name should be whatever it is, which is then uniqueified at
+# ## conversion time. Perhaps this happens already (FIXME - check and fix)
+# ## ~ H Gomersall 24/11/2017
+# myhdl-numeric: conversion names come from _HierExtr (caller locals) and the
+# function name, so _Block.name below is informative only.
+_inst_name_set = set()
+_name_set = set()
+
+
+def _uniqueify_name(proposed_name):
+    '''
+        Creates a unique block name from the proposed name by appending
+        a suitable number to the end. Every name this function returns is
+        assumed to be used, so will not be returned again.
+    '''
+    n = 0
+
+    while proposed_name in _name_set:
+        proposed_name = proposed_name + '_' + str(n)
+        n += 1
+
+    _name_set.add(proposed_name)
+
+    return proposed_name
+
+
 class _bound_function_wrapper:
 
-    def __init__(self, bound_func, srcfile, srcline):
+    def __init__(self, bound_func, srcfile, srcline, skipname):
         self.srcfile = srcfile
         self.srcline = srcline
+        self.skipname = skipname
         self.bound_func = bound_func
         functools.update_wrapper(self, bound_func)
         self.calls = 0
@@ -113,17 +143,25 @@ class _bound_function_wrapper:
         self.name = None
 
     def __call__(self, *args, **kwargs):
-        name = (
-                self.name_prefix + '_' + self.bound_func.__name__ +
-                str(self.calls))
-
-        self.calls += 1
+        if self.skipname:
+            name = None
+        else:
+            name = f'{self.name_prefix}_{self.bound_func.__name__}{self.calls}'
+            self.calls += 1
+            # See concerns above about uniqueifying
+            name = _uniqueify_name(name)
 
         return _Block(self.bound_func, self, name, self.srcfile,
-                      self.srcline, *args, **kwargs)
+                      self.srcline, self.skipname, *args, **kwargs)
 
 
-class block:
+class block_decorator:
+    '''
+        this code is borrowed (and slightly modified) from J. Villar's PR #328
+        https://github.com/myhdl/myhdl/pull/328
+    '''
+    skipname = False
+    ident_method = "get_instance_ident"
 
     def __init__(self, func):
         self.srcfile = inspect.getsourcefile(func)
@@ -131,25 +169,72 @@ class block:
         self.func = func
         functools.update_wrapper(self, func)
         self.calls = 0
-        self.name = None
+        self.name = func.__name__
 
         # register the block
         _simulator._blocks.append(self)
 
         self.bound_functions = WeakValueDictionary()
 
-    def __call__(self, *args, **kwargs):
+    @classmethod
+    def set_decorator_parameters(cls, **kwargs):
+        for param_name, value in kwargs.items():
+            setattr(cls, param_name, value)
 
-        name = self.func.__name__ # + str(self.calls)
-        self.calls += 1
+    def __get__(self, instance, owner):
+        bound_key = (id(instance), id(owner))
+
+        if bound_key not in self.bound_functions:
+            bound_func = self.func.__get__(instance, owner)
+            function_wrapper = _bound_function_wrapper(bound_func, self.srcfile, self.srcline, self.skipname)
+            self.bound_functions[bound_key] = function_wrapper
+
+            if self.skipname:
+                function_wrapper.name_prefix = None
+                proposed_inst_name = owner.__name__ + '0'
+            else:
+                if hasattr(instance, self.ident_method) and callable(getattr(instance, self.ident_method)):
+                    proposed_inst_name = getattr(instance, self.ident_method)()
+                else:
+                    proposed_inst_name = owner.__name__ + '0'
+                    n = 1
+                    while proposed_inst_name in _inst_name_set:
+                        proposed_inst_name = owner.__name__ + str(n)
+                        n += 1
+
+                function_wrapper.name_prefix = proposed_inst_name
+                _inst_name_set.add(proposed_inst_name)
+            self.name = proposed_inst_name
+
+        else:
+            function_wrapper = self.bound_functions[bound_key]
+
+        return function_wrapper
+
+    def __call__(self, *args, **kwargs):
+        if self.skipname:
+            name = None
+        else:
+            name = self.func.__name__ + str(self.calls)
+            self.calls += 1
+            # See concerns above about uniqueifying
+            name = _uniqueify_name(name)
 
         return _Block(self.func, self, name, self.srcfile,
-                      self.srcline, *args, **kwargs)
+                      self.srcline, self.skipname, *args, **kwargs)
+
+
+def block(func=None, **kwargs):
+    decorator = block_decorator
+    if func is None:
+        return type(decorator.__name__, (decorator,), kwargs)
+    else:
+        return decorator(func)
 
 
 class _Block:
 
-    def __init__(self, func, deco, name, srcfile, srcline, *args, **kwargs):
+    def __init__(self, func, deco, name, srcfile, srcline, skipname, *args, **kwargs):
         calls = deco.calls
 
         self.level = 1
@@ -166,16 +251,22 @@ class _Block:
         self.sigdict = {}
         self.memdict = {}
         self.romdict = {}
+        self.skipname = skipname
         self.name = self.__name__ = name
+        self._auto_name = name  # a different .name was set explicitly
         self._vhdl_entity_name = None
 
         # flatten, but keep BlockInstance objects
         obj = func(*args, **kwargs)
-        self.obj = obj
         if isinstance(obj, (list, tuple, set)):
-            self.frame = self.obj[0].callinfo.frame
+            self.frame = obj[0].callinfo.frame
         else:
-            self.frame = self.obj.callinfo.frame
+            self.frame = obj.callinfo.frame
+        # skipname blocks are flattened into this block
+        self._skipped_codes = []
+        self._skipped_frames = []
+        self._lifted_ids = set()  # skipname blocks returned, hence lifted
+        self.obj = self._lift_skipped(obj)
         self.subs = []
         self._revise_objs()
         self._updateNamespaces()
@@ -207,6 +298,30 @@ class _Block:
         else:
             return iter((self.obj,))
 
+    def _lift_skipped(self, obj):
+        """Replace every returned skipname block by the objects it returned.
+        Its own skipname children were already lifted when it was built."""
+        objs = obj if isinstance(obj, (list, tuple, set)) else (obj,)
+        if not any(isinstance(o, _Block) and o.skipname for o in objs):
+            return obj
+        lifted = []
+        for o in objs:
+            if isinstance(o, _Block) and o.skipname:
+                self._lifted_ids.add(id(o))
+                self._skipped_codes.append(o.func.__code__)
+                self._skipped_codes.extend(o._skipped_codes)
+                # outer levels first: their names win when locals are merged
+                self._skipped_frames.append(o.frame)
+                self._skipped_frames.extend(o._skipped_frames)
+                for elt in (o.obj if isinstance(o.obj, (list, tuple, set)) else (o.obj,)):
+                    if isinstance(elt, _Block):
+                        # toVHDL finds the parent entity of a sub-block by frame
+                        elt._parent_frame = self.frame
+                    lifted.append(elt)
+            else:
+                lifted.append(o)
+        return tuple(lifted)
+
     def _revise_objs(self):
         if isinstance(self.obj, (list, tuple, set)):
             obj = self.obj
@@ -214,9 +329,32 @@ class _Block:
             obj = (self.obj,)
         subs = []
         for elt in obj:
-            for n, sub in elt.callinfo.frame.f_locals.items():
-                if elt is sub:
-                    subs.append((n, sub))
+            f_locals = elt.callinfo.frame.f_locals
+            named = [(n, sub) for n, sub in f_locals.items() if elt is sub]
+            if isinstance(elt, _Block) and elt.name and \
+                    elt.name != elt._auto_name:
+                # name set explicitly (HdlClass.hdlinstances() sets the
+                # attribute name): it wins over the local variable
+                named = [(elt.name, elt)]
+            elif not named and isinstance(elt, _Block):
+                # returned straight from the call (`return sub(...)`):
+                # name it after its function
+                used = set(f_locals) | {n for n, _ in subs}
+                n = base = elt.func.__name__
+                k = 0
+                while n in used:
+                    k += 1
+                    n = f"{base}_{k}"
+                named = [(n, elt)]
+            for n, sub in named:
+                # lifted skipname blocks may bring the same local name for
+                # other objects (e.g. one generator name per HdlClass object)
+                taken = {m for m, other in subs if other is not sub}
+                base, k = n, 0
+                while n in taken:
+                    k += 1
+                    n = f"{base}_{k}"
+                subs.append((n, sub))
         self.subs = tuple(subs)
 
     def _verifySubs(self):
@@ -229,47 +367,129 @@ class _Block:
                 if not inst.modctxt:
                     raise BlockError(_error.InstanceError.format(self.name, inst.callername))
 
+    def _add_hdlclass_ports(self, symdict):
+        """The ports of an HdlClass.hdl() block are the signal attributes of
+        the object, not arguments: name them after the attributes."""
+        from ._hdlclass import HdlClass
+        obj = getattr(self.func, '__self__', None)
+        if not isinstance(obj, HdlClass):
+            return
+        for n, v in vars(obj).items():
+            if isinstance(v, _Signal) and n not in symdict:
+                symdict[n] = v
+
+    def _merge_symdict(self, symdict):
+        """Add the locals of a lifted skipname block. A signal or list already
+        known under another name (a port) keeps that name; a name already used
+        by another object gets a numbered suffix."""
+        known = {id(v) for v in self.symdict.values()
+                 if isinstance(v, _Signal) or _isListOfSigs(v)}
+        for n, v in symdict.items():
+            if (isinstance(v, _Signal) or _isListOfSigs(v)) and id(v) in known:
+                continue
+            if n in self.symdict:
+                if self.symdict[n] is v:
+                    continue
+                k = 1
+                while f"{n}_{k}" in self.symdict:
+                    k += 1
+                n = f"{n}_{k}"
+            self.symdict[n] = v
+
     def _updateNamespaces(self):
         from ._Cosimulation import Cosimulation
         from ._instance import _Instantiator
         # dicts to keep track of objects used in Instantiator objects
         usedsigdict = {}
         usedlosdict = {}
+        liftedsigdict = {}
+        liftedlosdict = {}
         self.symdict = {}
-        for inst in self.subs:
+        # own frame first, then the frames of lifted skipname blocks, outer first
+        rank = {id(f): k for k, f in enumerate([self.frame] + self._skipped_frames)}
+        subs = sorted(self.subs, key=lambda s: rank.get(
+            id(getattr(getattr(s[1], 'callinfo', None), 'frame', None)), len(rank)))
+        frames = set()
+        own = {}  # id(frame) -> that frame's own symdict, before merging
+        own_frame = getattr(self, 'frame', None)
+        if own_frame is not None and not any(
+                getattr(getattr(inst, 'callinfo', None), 'frame', None) is own_frame
+                for _, inst in subs):
+            # every sub-block was called in a lifted skipname block (e.g. a
+            # wrapper returning an HdlClass hdl()): this block's own names
+            # (its ports) still come first
+            symdict = dict(own_frame.f_globals)
+            symdict.update(own_frame.f_locals)
+            self.symdict = symdict
+            self._add_hdlclass_ports(symdict)
+            own[id(own_frame)] = symdict
+            frames.add(id(own_frame))
+        for _, inst in subs:
             # the symdict of a block instance is defined by
             # the call context of its instantiations
             if isinstance(inst, Cosimulation):
                 continue  # ignore
-            if not self.symdict:
-                self.symdict = inst[1].callinfo.symdict
+            frame = inst.callinfo.frame
+            if id(frame) not in frames:
+                # the call info holds the locals at the time of the call; locals
+                # defined after it (e.g. a ROM tuple) are only in the frame
+                symdict = dict(inst.callinfo.symdict)
+                symdict.update(frame.f_locals)
+                if not frames:
+                    self.symdict = symdict
+                    self._add_hdlclass_ports(symdict)
+                else:
+                    self._merge_symdict(symdict)
+                own[id(frame)] = symdict
+                frames.add(id(frame))
             if isinstance(inst, _Instantiator):
-                usedsigdict.update(inst.sigdict)
-                usedlosdict.update(inst.losdict)
+                if frame is self.frame:
+                    usedsigdict.update(inst.sigdict)
+                    usedlosdict.update(inst.losdict)
+                else:
+                    # a generator of a lifted skipname block names the
+                    # signals with that block's locals
+                    liftedsigdict.update(inst.sigdict)
+                    liftedlosdict.update(inst.losdict)
         # Special case: due to attribute reference transformation, the
         # sigdict and losdict from Instantiator objects may contain new
         # references. Therefore, update the symdict with them.
         # To be revisited.
         self.symdict.update(usedsigdict)
         self.symdict.update(usedlosdict)
+        self._merge_symdict(liftedsigdict)
+        self._merge_symdict(liftedlosdict)
+        liftedused = {id(v) for v in liftedsigdict.values()}
         # Infer sigdict and memdict, with compatibility patches from _extractHierarchy
         cellvars = []
         local_gens = []
         consts = self.func.__code__.co_consts
+        for code in self._skipped_codes:
+            consts += code.co_consts
         for item in _flatten(self.obj):
             genfunc = _genfunc(item)
             if genfunc.__code__ in consts:
                 local_gens.append(item)
-        if local_gens:
-            cellvarlist = _getCellVars(self.symdict, local_gens)
+        # resolve attribute references of each generator with the names of
+        # the frame it was defined in: a lifted skipname block may use a
+        # name (e.g. 'self') for another object than its parent
+        groups = {}
+        for item in local_gens:
+            frame = getattr(getattr(item, 'callinfo', None), 'frame', None)
+            groups.setdefault(id(frame), []).append(item)
+        for fid, gens in groups.items():
+            symdict = own.get(fid, self.symdict)
+            cellvarlist = _getCellVars(symdict, gens)
             cellvars.extend(cellvarlist)
-            objlist = _resolveRefs(self.symdict, local_gens)
+            objlist = _resolveRefs(symdict, gens)
             cellvars.extend(objlist)
+            if symdict is not self.symdict:
+                self._merge_symdict({n: symdict[n] for n in objlist})
 
         for n, v in self.symdict.items():
             if isinstance(v, _Signal):
                 self.sigdict[n] = v
-                if n in usedsigdict:
+                if n in usedsigdict or id(v) in liftedused:
                     v._markUsed()
             elif isinstance(v, (int, float, bitarray,
                                 EnumItemType)):
@@ -310,11 +530,88 @@ class _Block:
         """
         # workaround: elaborate again for the side effect on signal attributes
         _simulator.clear()
+        self._reset_conversion_marks()
 
-        self.func(*self.args, **self.kwargs)
+        if getattr(self, 'isHdlClass', False):
+            # HdlClass.convert() replaced args by the ports; hdl() takes none
+            self.func()
+        else:
+            self.func(*self.args, **self.kwargs)
         # reset number of calls in all blocks
         for b in _simulator._blocks:
             b.calls = 0
+
+    def _reset_conversion_marks(self):
+        """Forget the names and drivers an earlier conversion gave the
+        signals of this hierarchy: the converters keep the user's block
+        objects, so their signals would otherwise look driven twice."""
+        from ._openport import OpenPort
+        for sig in self._hierarchy_signals():
+            sig._name = None
+            sig._driven = None
+            if not isinstance(sig, OpenPort):
+                sig._read = False
+
+    def _hierarchy_signals(self):
+        """Every signal of this hierarchy (block locals, arguments and the
+        generators' signals), each once."""
+        from ._instance import _Instantiator
+        seen = set()
+
+        def sigs_of(v):
+            if isinstance(v, _Signal):
+                sigs = (v,)
+            elif _isListOfSigs(v):
+                sigs = v
+            else:
+                return
+            for sig in sigs:
+                if id(sig) not in seen:
+                    seen.add(id(sig))
+                    yield sig
+
+        stack = [self]
+        visited = set()
+        while stack:
+            inst = stack.pop()
+            if id(inst) in visited:
+                continue
+            visited.add(id(inst))
+            if isinstance(inst, _Block):
+                values = list((inst.symdict or {}).values())
+                values += list(inst.args) + list(inst.kwargs.values())
+                stack.extend(sub for _, sub in inst.subs)
+            elif isinstance(inst, _Instantiator):
+                values = list(inst.sigdict.values()) + \
+                    list(inst.losdict.values())
+            else:
+                continue
+            for v in values:
+                yield from sigs_of(v)
+
+    def _shadow_waiters(self):
+        """The waiters that update the shadow signals (slices, ConcatSignal,
+        TristateSignal) of this hierarchy, with the shadow signals they are
+        built from. The simulator's global signal list loses them when
+        run_sim() or a conversion clears it."""
+        from ._ShadowSignal import _ShadowSignal, _SliceSignal, ConcatSignal
+        waiters, seen = [], set()
+        stack = [s for s in self._hierarchy_signals()
+                 if isinstance(s, _ShadowSignal)]
+        while stack:
+            sig = stack.pop()
+            if id(sig) in seen:
+                continue
+            seen.add(id(sig))
+            waiters.append(sig._waiter)
+            if isinstance(sig, _SliceSignal):
+                sources = (sig._sig,)
+            elif isinstance(sig, ConcatSignal):
+                sources = sig._args
+            else:
+                sources = ()
+            stack.extend(s for s in sources if isinstance(s, _ShadowSignal))
+        return waiters
 
     def verify_convert(self):
         from .conversion import verify
@@ -379,8 +676,11 @@ class _Block:
 
     def run_sim(self, duration=None, quiet=0):
         from ._Simulation import Simulation
-        _simulator.clear()
         if self.sim is None:
+            # clean start, but keep a trace opened by config_sim(trace=True)
+            tracing, tf = _simulator._tracing, _simulator._tf
+            _simulator.clear()
+            _simulator._tracing, _simulator._tf = tracing, tf
             sim = self
             # if self._config_sim['trace']:
             #    sim = myhdl.traceSignals(self)
