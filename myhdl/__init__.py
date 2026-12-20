@@ -141,7 +141,7 @@ from ._concat import concat
 from ._intbv import intbv
 from ._modbv import modbv
 from ._join import join
-from ._Signal import posedge, negedge, Signal, SignalType
+from ._Signal import posedge, negedge, Signal, SignalType, Constant
 from ._ShadowSignal import ConcatSignal
 from ._ShadowSignal import TristateSignal
 from ._simulator import now
@@ -167,6 +167,8 @@ from .numeric._uintba import uintba
 from .numeric._sfixba import fixmath, sfixba
 
 from ._tristate import Tristate
+from ._openport import OpenPort
+from ._hdlclass import HdlClass
 
 __all__ = ["bin",
            "concat",
@@ -187,6 +189,7 @@ __all__ = ["bin",
            "Simulation",
            "instances",
            "instance",
+           "block",
            "always_comb",
            "always_seq",
            "ResetSignal",
@@ -205,4 +208,7 @@ __all__ = ["bin",
            "fixmath",
            "numeric",
            "Tristate",
+           "OpenPort",
+           "HdlClass",
+           "Constant",
            ]

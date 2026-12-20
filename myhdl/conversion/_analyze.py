@@ -37,7 +37,7 @@ from .._enum import EnumType, EnumItemType
 from .._modbv import modbv
 from .._concat import concat
 from .._delay import delay
-from .._misc import downrange
+from .._misc import downrange, isboundmethod
 from .. import ConversionError
 from .._always_comb import _AlwaysComb
 from .._always_seq import _AlwaysSeq
@@ -46,6 +46,7 @@ from ..conversion._misc import _error, _access, _kind, \
     _ConversionMixin, _Label, _genUniqueSuffix, _get_argnames
 from .._extractHierarchy import _isMem, _getMemInfo, _UserCode
 from .._Signal import _Signal, _WaiterList
+from .._hdlclass import HdlClass
 from .._ShadowSignal import _ShadowSignal, _SliceSignal, _TristateDriver
 from ._widths import set_current_width, value_widths
 from .._util import _isTupleOfInts, _flatten, _makeAST, _isTupleOfFloats, _isTupleOfBitArray
@@ -801,7 +802,36 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
     def visit_Break(self, node):
         self.labelStack[-2].isActive = True
 
+    def _forcedSignal(self, node):
+        """The signal of a force(value)/release() call statement, or None.
+
+        The signal is in another entity: the call neither reads nor drives
+        it here, so its name is not visited."""
+        fn = node.func
+        if not (isinstance(fn, ast.Attribute) and
+                fn.attr in ('force', 'release') and
+                isinstance(fn.value, ast.Name)):
+            return None
+        sig = self.tree.symdict.get(fn.value.id)
+        if not isinstance(sig, _Signal) or \
+                isinstance(sig, _ShadowSignal):
+            return None
+        nargs = 1 if fn.attr == 'force' else 0
+        if len(node.args) != nargs or node.keywords:
+            self.raiseError(node, _error.NotSupported,
+                            "%s arguments" % fn.attr)
+        return sig
+
     def visit_Call(self, node):
+        forced = self._forcedSignal(node)
+        if forced is not None:
+            node.obj = None
+            node.forced = (forced, node.func.attr)
+            self.tree.forces = getattr(self.tree, 'forces', []) + [forced]
+            self.access = _access.INPUT
+            for arg in node.args:
+                self.visit(arg)
+            return
         self.visit(node.func)
         f = self.getObj(node.func)
         node.obj = None
@@ -1538,14 +1568,6 @@ class _AnalyzeFuncVisitor(_AnalyzeVisitor):
             self.tree.hasReturn = True
 
 
-ismethod = inspect.ismethod
-
-
-# inspect doc is wrong: ismethod checks both bound and unbound methods
-def isboundmethod(m):
-    method = ismethod(m)
-    method_self = hasattr(m, '__self__') and m.__self__ is not None
-    return method and method_self
 
 
 def _analyzeTopFunc(func, *args, **kwargs):
@@ -1598,7 +1620,21 @@ class _AnalyzeTopFuncVisitor(_AnalyzeVisitor):
     def visit_FunctionDef(self, node):
         self.name = node.name
         self.argnames = _get_argnames(node)
-        if isboundmethod(self.func):
+        if isboundmethod(self.func) and isinstance(self.func.__self__, HdlClass):
+            # hdl() takes no arguments: the ports are the signal attributes
+            # of the object, named after them, as HdlClass.convert() names
+            # the top level (toVHDL passes the frame's arguments, only 'self';
+            # a nested HdlClass is its own entity here, upstream writes one
+            # flat file)
+            seen = set()
+            ports = []
+            for n, v in vars(self.func.__self__).items():
+                if isinstance(v, _Signal) and id(v) not in seen:
+                    seen.add(id(v))
+                    ports.append((n, v))
+            self.argnames = [n for n, _ in ports]
+            self.args = tuple(v for _, v in ports)
+        elif isboundmethod(self.func):
             if not self.argnames[0] == 'self':
                 self.raiseError(node, _error.NotSupported,
                                 "first method argument name other than 'self'")

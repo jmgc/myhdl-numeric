@@ -41,9 +41,11 @@ from types import GeneratorType
 
 from .. import ToVHDLError, ToVHDLWarning, ConversionError
 from .. import __version__
-from .._ShadowSignal import ConcatSignal
+from .._ShadowSignal import ConcatSignal, _ShadowSignal
 from .._ShadowSignal import _TristateSignal, _TristateDriver
 from .._Signal import _Signal, _WaiterList, _SliceSignal, _isListOfSigs
+from .._openport import OpenPort
+from .._hdlclass import HdlClass
 from .._Signal import posedge, negedge
 from .._bin import bin
 from .._block import _Block
@@ -138,7 +140,13 @@ class _EntitySignature:
     @staticmethod
     def fromEntityFrame(entity, frame):
         frame_info = inspect.getframeinfo(frame)
-        entity_name = make_correct_identifier(frame_info.function, 'ent')
+        func_name = frame_info.function
+        obj = frame.f_locals.get('self')
+        if isinstance(obj, HdlClass):
+            # every HdlClass has an hdl() method: name it after the class
+            func_name = type(obj).__name__ if func_name == 'hdl' else \
+                f"{type(obj).__name__}_{func_name}"
+        entity_name = make_correct_identifier(func_name, 'ent')
         # Giving names to port to port signals
         values = inspect.getargvalues(frame)
         return _EntitySignature(entity_name, frame_info.filename, frame_info.positions,
@@ -232,6 +240,13 @@ def make_correct_identifier(name: str, suffix: str) -> str:
     return new_name
 
 
+def _isIntbv(obj):
+    """Whether obj is an intbv (or modbv), or a signal of one."""
+    if isinstance(obj, _Signal):
+        obj = obj._val
+    return isinstance(obj, intbv)
+
+
 def _keepsRange(sig):
     """Whether a port with actual sig keeps its index range.
 
@@ -282,6 +297,17 @@ class _GenerateHierarchy:
         self._enumTypeDict = {}
 
     def __call__(self, h, stdLogicPorts):
+        # The conversion replaces each entity's .obj by its own generators.
+        # Put the user's objects back afterwards, so that a block can still be
+        # simulated after it has been converted (verify does exactly that).
+        saved_objs = [(inst, inst.obj) for inst in self._flatten(h.hierarchy[:])]
+        try:
+            return self._convert(h, stdLogicPorts)
+        finally:
+            for inst, obj in saved_objs:
+                inst.obj = obj
+
+    def _convert(self, h, stdLogicPorts):
         from .._extractHierarchy import _Instance
         p_entity_dict = {}
         p_offsprings_dict = {}
@@ -310,7 +336,8 @@ class _GenerateHierarchy:
 
             for p_subentity in entity_list[idx:]:
                 if (isinstance(p_subentity, _Instance) and id(p_subentity.frame.f_back) == id(frame)) or \
-                        (isinstance(p_subentity, _Block) and id(p_subentity.callinfo.frame) == id(frame)):
+                        (isinstance(p_subentity, _Block) and
+                         id(getattr(p_subentity, '_parent_frame', p_subentity.callinfo.frame)) == id(frame)):
                     p_subentitylist.append(p_subentity)
                     if p_subentity not in p_offsprings_dict:
                         p_offsprings_dict[p_subentity] = p_entity
@@ -438,6 +465,10 @@ class _GenerateHierarchy:
 
             # Adding the local signals
             sigs_dict.update([(s._name, s) for s in sigs_list])
+            # A signal of a deeper entity that this one only forces is not
+            # declared here: the force uses its external name.
+            for n in _forceOnly(sigs_dict, gen_list, components_list):
+                sigs_dict.pop(n)
             # Adding the local mems. It must be done after naming the contents
             mems_dict.update([(m.name, m) for m in mems_list])
 
@@ -587,7 +618,9 @@ class _GenerateHierarchy:
                     else:
                         name = sig._name
                         assign = sig._assign
-                    if (not element.read) and (element.direction == "out"):
+                    if isinstance(sig, OpenPort) and element.direction == "out":
+                        name = "open"
+                    elif (not element.read) and (element.direction == "out"):
                         s_dict = dict(intf.argdict)
                         for n, s in s_dict.items():
                             if isinstance(s, _Signal) and \
@@ -801,6 +834,11 @@ class _GenerateHierarchy:
 
                 if isinstance(port.vhd_type, vhd_array):
                     vhd_obj = vhd_array(s.depth, vhd_vector(len(port.vhd_type.type)))
+                    if port.vhd_type.open_element:
+                        # the open-element type of the unconstrained port
+                        self.mem_types[_convertedArray(
+                            port.vhd_type, True).toStr(False)] = \
+                            _convertedArray(port.vhd_type, True)
                     vhd_ports_convert.append(vhd_signal(port.name, port.signal,
                                                         port.vhd_type, True))
                 else:
@@ -811,9 +849,14 @@ class _GenerateHierarchy:
                     sl._setName('VHDL')
             else:
                 final_name = port.name
-            if s._driven and not (isinstance(s, _Signal) and
-                                  isinstance(s._assign, _Signal) and
-                                  s._assign._driven is None):
+            # a shadow signal port (slice, concat) is read-only: its source
+            # is outside the entity, so the port is an input
+            shadow = isinstance(s, _ShadowSignal) and \
+                not isinstance(s, _TristateSignal)
+            if s._driven and not shadow and \
+                    not (isinstance(s, _Signal) and
+                         isinstance(s._assign, _Signal) and
+                         s._assign._driven is None):
                 if s._read and isinstance(ds, _TristateSignal):
                     port_direction = "inout"
                 else:
@@ -891,12 +934,12 @@ class _GenerateHierarchy:
         generics = generic_names(info.args, values, taken)
         self.width_generics[id(p_entity)] = generics
         # The ports are unconstrained: their widths are their attributes.
-        # Ports converted to std_logic_vector (std_logic_ports) keep their
-        # index range, and so their widths.
-        converted = (intbv, bitarray, uintba, sintba, sfixba) \
-            if getattr(self, 'std_logic_ports', False) else ()
+        # Ports converted to std_logic_vector (std_logic_ports) too: their
+        # widths are the attributes of the _num port, except sfixed ones,
+        # whose bounds a std_logic_vector does not carry: they stay fixed.
+        fixed = (sfixba,) if getattr(self, 'std_logic_ports', False) else ()
         for sig in _portSignals([values[n] for n in info.args]):
-            if getattr(sig, '_type', None) in converted or _keepsRange(sig):
+            if getattr(sig, '_type', None) in fixed or _keepsRange(sig):
                 continue
             sizes = port_sizes(sig)
             if sizes is not None:
@@ -905,7 +948,7 @@ class _GenerateHierarchy:
         # port'element attributes, and every entity declares the list with
         # the same open-element type.
         for lst in _portLists([values[n] for n in info.args]):
-            if getattr(lst[0], '_type', None) in converted:
+            if getattr(lst[0], '_type', None) in fixed:
                 continue
             sizes = [port_sizes(sig) for sig in lst]
             if any(s is None for s in sizes) or \
@@ -1066,8 +1109,10 @@ class vhd_signal:
                 w = len(a)
             lo = hi - w
             target = sig._name
+            # an undriven, unnamed source holds its initial value
+            named = sig._named_source(a, hi, lo, w, "VHDL")
             if w == 1:
-                if isinstance(a, _Signal):
+                if named:
                     # isinstance(a._type , bool): <- doesn't work
                     if a._type == bool:
                         target_slice = vhd_slice(lo)
@@ -1082,7 +1127,7 @@ class vhd_signal:
                     source = vhd_std_logic().literal(ini[lo])
                     source_slice = None
             else:
-                if isinstance(a, _Signal):
+                if named:
                     target_slice = vhd_slice(hi, lo)
                     source = a._name
                     source_slice = None
@@ -1134,7 +1179,7 @@ class vhd_signal:
 
         if self.driven:
             if not self.read and \
-                    not isinstance(sig, _TristateDriver):
+                    not isinstance(sig, (_TristateDriver, OpenPort)):
                 warnings.warn("%s: %s" % (_error.UnreadSignal,
                                           self.name),
                               category=ToVHDLWarning
@@ -1492,6 +1537,14 @@ class _ToVHDLConvertor:
         self._timescale = "1 ns"
 
     def __call__(self, func, *args, **kwargs):
+        mark = OpenPort._mark
+        OpenPort._mark = False
+        try:
+            return self._convert(func, *args, **kwargs)
+        finally:
+            OpenPort._mark = mark
+
+    def _convert(self, func, *args, **kwargs):
         global _converting
         if _converting:
             return func(*args, **kwargs)  # skip
@@ -1590,6 +1643,13 @@ class _ToVHDLConvertor:
         text_names = dict()
         used_names = set()
         self.instance_entity.clear()
+        # the root of the external names of Signal.force/release
+        # (toVHDL.name names the files; the top entity keeps its own name)
+        _forceRoot[:] = [
+            (_EntitySignature.fromEntityFrame(entity, p_entity.frame).name,
+             entity)
+            for entity, p_entity in hierarchy.entities_list
+            if entity.level == 1][:1]
 
         for entity, p_entity in hierarchy.entities_list:
             sfile = StringIO()
@@ -1905,6 +1965,39 @@ def _writeEntityHeader(f, entity, doc, entity_name):
     print(file=f)
 
 
+def _openConverted(port):
+    """Whether a converted (_num) port of a sub-entity with generics has its
+    length as a generic: std_logic_vector(<NAME>_LENGTH - 1 downto 0).
+
+    Only a port whose width inside the entity is symbolic (its _num port's
+    'length); sfixed ports, slices with a range of their own and lists with
+    elements of different widths keep their fixed range. The formal stays
+    constrained, as the type conversions of the port map require.
+    """
+    if not port.convert or _keepsRange(port.signal):
+        return False
+    vhd_type = port.vhd_type
+    if isinstance(vhd_type, vhd_array):
+        return vhd_type.open_element and \
+            not isinstance(vhd_type.type, vhd_sfixed)
+    return isinstance(vhd_type, vhd_vector) and \
+        not isinstance(vhd_type, vhd_sfixed) and \
+        bool(names_of(vhd_type.size))
+
+
+def _lengthGeneric(port):
+    """The name of the length generic of a converted port (_openConverted)."""
+    return port.name.upper() + "_LENGTH"
+
+
+def _convertedArray(vhd_type, open_port=False):
+    """The std_logic_vector array type of a converted (_num) list port.
+
+    An open-element list keeps an open element on an unconstrained port."""
+    return vhd_array(vhd_type.high + 1, vhd_vector(len(vhd_type.type)),
+                     open_list=open_port and vhd_type.open_element)
+
+
 def _writePort(f, port, entity=True, open_port=False):
     # change name to convert to std_logic, or
     # make sure signal name is equal to its port name
@@ -1917,6 +2010,9 @@ def _writePort(f, port, entity=True, open_port=False):
             port_type = port.vhd_type.subtype()
     else:
         port_type = port.vhd_type.toStr(True)
+    # A converted (_num) port of a sub-entity with generics is an
+    # unconstrained std_logic_vector, or an open-element array of them.
+    open_convert = open_port and _openConverted(port)
     # An unconstrained port (sub-entity with generics) has no default value:
     # VHDL cannot give one without the index range.
     open_port = open_port and not port.convert and \
@@ -1933,13 +2029,22 @@ def _writePort(f, port, entity=True, open_port=False):
             for sl in port.signal.elObj._slicesigs:
                 sl._setName('VHDL')
             if isinstance(port.vhd_type.type, (vhd_vector, vhd_unsigned, vhd_signed, vhd_sfixed)):
-                port_type = vhd_array(port.vhd_type.high + 1, vhd_vector(len(port.vhd_type.type))).toStr(False)
+                port_type = _convertedArray(port.vhd_type, open_convert).toStr(False)
+                if open_convert:
+                    port_type += "(open)(%s - 1 downto 0)" % \
+                        _lengthGeneric(port)
             else:
                 port_type = "std_logic_vector"
         else:
             for sl in port.signal._slicesigs:
                 sl._setName('VHDL')
-            port_type = "std_logic_vector(%d downto 0)" % (len(port.vhd_type) - 1)
+            if open_convert:
+                port_type = "std_logic_vector(%s - 1 downto 0)" % \
+                    _lengthGeneric(port)
+            else:
+                port_type = "std_logic_vector(%d downto 0)" % (len(port.vhd_type) - 1)
+        if open_convert:
+            open_port = True
 
     if port.direction == "in" or port.internal is None or (not port.init_signals) or isinstance(port.vhd_type,
                                                                                                 vhd_array) or open_port:
@@ -2024,6 +2129,14 @@ def _entityGenerics(entity, use_generics, p_entity=None, width_names=None):
         for arg, name in width_names.items():
             if name in used:
                 generics.append(_WidthGeneric(name, int(values[arg]), arg))
+    # the lengths of the converted (_num) ports
+    for port in entity.ports_dict.values():
+        if _openConverted(port):
+            vhd_type = port.vhd_type
+            if isinstance(vhd_type, vhd_array):
+                vhd_type = vhd_type.type
+            generics.append(_WidthGeneric(_lengthGeneric(port),
+                                          int(len(vhd_type))))
     names = {g.name for g in generics}
     generics += [c for c in _usedConstants(entity.architecture)
                  if c.name not in names]
@@ -2130,11 +2243,24 @@ def _writeConstants(f, architecture, generics=()):
     f.write("\n")
 
 
+def _openPortsOfComponents(architecture):
+    """ids of the OpenPort signals connected to a component port: the port
+    map writes 'open' for them, so they get no declaration. An OpenPort
+    driven by this architecture's own code (a flattened block) is declared."""
+    ids = set()
+    for component in architecture.components.values():
+        for port in component.entity.ports_dict.values():
+            if isinstance(port.signal, OpenPort):
+                ids.add(id(port.signal))
+    return ids
+
+
 def _writeSigDecls(f, architecture):
     sorted_list = list(architecture.sigs_dict.values())
     sorted_list.sort(key=lambda s: s.name)
+    open_ports = _openPortsOfComponents(architecture)
     for signal in sorted_list:
-        if not signal.used:
+        if not signal.used or id(signal.signal) in open_ports:
             continue
 
         if not check_correct_identifier(signal.name):
@@ -2351,6 +2477,63 @@ def _writeUserCompDecls(f, compDecls):
 
 def _writeModuleFooter(f, arch):
     print("end architecture %s;" % arch, file=f)
+
+
+def _forceOnly(sigs_dict, gen_list, components_list):
+    """Names of the signals the generators only force or release: neither
+    read nor driven by them, nor connected to a component port."""
+    forced = {id(s) for tree in gen_list for s in getattr(tree, 'forces', ())}
+    if not forced:
+        return []
+    used = set()
+    for tree in gen_list:
+        for n in set(getattr(tree, 'inputs', ())) | \
+                set(getattr(tree, 'outputs', ())):
+            used.add(id(tree.symdict.get(n)))
+    for c in components_list:
+        for port in c.entity.ports_dict.values():
+            used.add(id(port.signal))
+    return [n for n, s in sigs_dict.items()
+            if id(s) in forced and id(s) not in used]
+
+
+# (top entity name, top vhd_entity) of the conversion being written
+_forceRoot = []
+
+
+def _externalName(sig):
+    """The VHDL-2008 external name of a signal forced by the test bench:
+    << signal .top.U_a.U_b.name : type >>, through the instance labels down
+    to the entity that declares it.  An entity that has the signal as a
+    port (with std_logic_ports, the internal copy of a converted port) is
+    passed over: forcing there would not name the signal's own copy."""
+    if not _forceRoot:
+        raise ToVHDLError("force/release: no top entity")
+    top_name, top = _forceRoot[0]
+    found = []
+
+    def walk(entity, path):
+        is_port = any(getattr(port, 'signal', None) is sig
+                      for port in entity.ports_dict.values())
+        for s in entity.architecture.sigs_dict.values():
+            if s.signal is sig:
+                found.append((is_port, len(path), path, s.name))
+        for unit_name, component in entity.architecture.components.items():
+            if component.entity.ports_list:
+                walk(component.entity, path + ["U_%s" % unit_name])
+
+    walk(top, [])
+    if not found:
+        raise ToVHDLError("force/release: signal not declared in the "
+                          "design: %s" % getattr(sig, '_name', sig))
+    declared = [f for f in found if not f[0]]
+    if declared:
+        _, _, path, name = min(declared, key=lambda x: x[1])
+    else:
+        _, _, path, name = max(found, key=lambda x: x[1])
+    vhd = inferVhdlObj(sig)
+    return "<< signal .%s : %s >>" % (".".join([top_name] + path + [name]),
+                                      vhd.toStr(True)), vhd
 
 
 def _convertGens(architecture, vfile):
@@ -3005,6 +3188,19 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         self.write("exit;")
 
     def visit_Call(self, node):
+        if hasattr(node, 'forced'):
+            sig, kind = node.forced
+            target, vhd = _externalName(sig)
+            self.write("%s <= " % target)
+            if kind == 'release':
+                self.write("release;")
+                return
+            self.write("force ")
+            arg = node.args[0]
+            arg.vhd = vhd
+            self.visit(arg)
+            self.write(";")
+            return
         if isinstance(node.func, ast.Name):
             fn = node.func
             if fn.id == 'print':
@@ -3581,7 +3777,8 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                             else:
                                 self.raiseError(node, _error.UnsupportedType, "int cannot be represented")
                     else:
-                        obj = constdict[n]
+                        # this generator's value differs from the entity
+                        # constant of that name: write its own value
                         if abs(obj) < (1 << 31):
                             s = "%s%d%s" % (pre, obj, suf)
                         else:
@@ -3610,7 +3807,8 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                         s = node.vhdOri.literal(obj)
                         s = "%s%s%s" % (pre, s, suf)
                 else:
-                    s = str(obj)
+                    # the value, in decimal (str(intbv) is hex)
+                    s = str(obj._val) if isinstance(obj, intbv) else str(obj)
                     s = "%s%s%s" % (pre, s, suf)
             elif isinstance(obj, _Signal):
                 n = str(obj)
@@ -3666,19 +3864,29 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 else:
                     a = node.args[argnr]
                     argnr += 1
+                    hexa = False
                     if s.conv is int:
                         a.vhd = vhd_int()
                     else:
-                        # if isinstance(a.vhdOri, vhd_vector):
-                        #    a.vhd = vhd_int()
                         if isinstance(a.vhdOri, vhd_std_logic):
                             a.vhd = vhd_boolean()
                         elif isinstance(a.vhdOri, vhd_enum):
                             a.vhd = vhd_string()
+                        elif isinstance(a.vhdOri, vhd_vector) and \
+                                _isIntbv(a.obj):
+                            # str(intbv) is hex: print the bits as unsigned
+                            # hex, as Verilog's %h (numeric's bitarray
+                            # types print their bits, as str() does)
+                            hexa = True
+                            a.vhd = vhd_unsigned(a.vhdOri.size)
                     self.write("write(print, ")
+                    if hexa:
+                        self.write("to_hstring(")
                     self.context = _context.PRINT
                     self.visit(a)
                     self.context = None
+                    if hexa:
+                        self.write(")")
                     if s.justified == 'LEFT':
                         self.write(", justified=>LEFT")
                     if s.width:
@@ -5474,6 +5682,11 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         node.vhd = copy(node.target.vhdOri)
 
     def visit_Call(self, node):
+        if hasattr(node, 'forced'):
+            for arg in node.args:
+                self.visit(arg)
+            node.vhd = node.vhdOri = None
+            return
         fn = node.func
         # assert isinstance(fn, astNode.Name)
         f = self.getObj(fn)

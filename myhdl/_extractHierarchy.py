@@ -375,6 +375,7 @@ class _HierExtr:
         else:
             obj = (block.obj,)
         self.level += 1
+        block.level = self.level
         for return_obj in obj:
             if isinstance(return_obj, _Block):
                 self._block_extract(return_obj)
