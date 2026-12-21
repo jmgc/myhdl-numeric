@@ -348,6 +348,9 @@ class _Signal:
     def _setNextBool(self, val):
         if isinstance(val, intbv):
             val = val._val
+        elif type(val) is bitarray:
+            # raw bits (e.g. a concat result): their unsigned value
+            val = int(val)
         if val not in (0, 1):
             raise ValueError("Expected boolean value, got %s (%s)" % (repr(val), type(val)))
         self._next = val
@@ -355,6 +358,9 @@ class _Signal:
     def _setNextInt(self, val):
         if isinstance(val, intbv):
             val = val._val
+        elif type(val) is bitarray:
+            # raw bits (e.g. a concat result): their unsigned value
+            val = int(val)
         elif not isinstance(val, (int, intbv)):
             raise TypeError("Expected int or intbv, got %s" % type(val))
         self._next = val
