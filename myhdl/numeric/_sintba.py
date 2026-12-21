@@ -18,7 +18,7 @@
 #  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
 from __future__ import absolute_import, division
-from ._bitarray import bitarray
+from ._bitarray import bitarray, _isIntbv
 from copy import copy
 
 
@@ -423,6 +423,9 @@ class sintba(bitarray):
         value = self
         if length == 1:
             value_format = args[0]
+            if _isIntbv(value_format):
+                raise TypeError("resize: an intbv is not a format: "
+                                "use uintba or sintba")
             if isinstance(value_format, int):
                 high = value_format
                 low = 0

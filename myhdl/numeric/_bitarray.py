@@ -34,6 +34,14 @@ def _isNumericType(cls):
     return issubclass(cls, bitarray) and not cls._intbv_compat  # any bit vector
 
 
+def _isIntbv(obj):
+    """True for intbv and modbv."""
+    # looked up on the type, not the object: a Signal forwards attribute
+    # lookup to its value, so the instance form would take Signal(intbv)
+    # for an intbv
+    return bool(getattr(type(obj), '_intbv_compat', False))
+
+
 class bitarray:
 
     # True only for intbv, which becomes a subclass of bitarray (see
@@ -54,7 +62,7 @@ class bitarray:
 
         # intbv and modbv; looked up on the type, so that a Signal (which
         # delegates attribute lookup to its value) is not taken for one
-        if getattr(type(value), '_intbv_compat', False):
+        if _isIntbv(value):
             self._from_int(int(value), len(value), 0)
         elif isinstance(value, int):
             if value == 0:
@@ -241,7 +249,7 @@ class bitarray:
         elif (low is None):
             # an intbv has high and low too, but is taken as int(high)
             if hasattr(high, 'high') and hasattr(high, 'low') and \
-                    not getattr(type(high), '_intbv_compat', False):
+                    not _isIntbv(high):
                 self._high = high.high
                 self._low = high.low
             else:
@@ -713,6 +721,9 @@ class bitarray:
         value = self
         if length == 1:
             value_format = args[0]
+            if _isIntbv(value_format):
+                raise TypeError("resize: an intbv is not a format: "
+                                "use uintba or sintba")
             if _isNumeric(value_format):
                 high = value_format.high
                 low = value_format.low

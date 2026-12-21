@@ -20,7 +20,7 @@
 #  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
 from __future__ import absolute_import, division
-from ._bitarray import bitarray, _isNumeric
+from ._bitarray import bitarray, _isNumeric, _isIntbv
 from ._sintba import sintba
 
 from .._enum import enum
@@ -1315,6 +1315,9 @@ class sfixba(bitarray):
         value = self
         if length == 1:
             value_format = args[0]
+            if _isIntbv(value_format):
+                raise TypeError("resize: an intbv is not a format: "
+                                "use uintba or sintba")
             high = value_format.high
             low = value_format.low
             maths = value_format

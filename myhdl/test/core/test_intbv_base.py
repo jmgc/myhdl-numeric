@@ -134,3 +134,28 @@ def test_numeric_from_intbv_signal_raises():
     for cls in (bitarray, uintba, sintba):
         with pytest.raises(TypeError):
             cls(Signal(intbv(5)[8:]))
+
+
+def test_numeric_only_methods_raise():
+    x = intbv(5)[8:]
+    calls = {'resize': (8,), 'swap': (), 'unsigned': (), 'internal': (),
+             'and_reduce': (), 'or_reduce': (), 'xor_reduce': ()}
+    for name, args in calls.items():
+        with pytest.raises(TypeError, match="use uintba or sintba"):
+            getattr(x, name)(*args)
+    assert x.signed() == 5
+
+
+def test_resize_refuses_intbv_format():
+    fmt = intbv(0)[8:]
+    for value in (sintba(3, 8), sfixba(3, 8, 0)):
+        with pytest.raises(TypeError, match="use uintba or sintba"):
+            value.resize(fmt)
+        with pytest.raises(TypeError, match="use uintba or sintba"):
+            value.resize(modbv(0)[8:])
+    with pytest.raises(TypeError, match="use uintba or sintba"):
+        uintba(3, 8).resize(fmt)
+    # int and numeric formats keep working
+    assert sintba(3, 8).resize(4).high == 4
+    assert sintba(3, 8).resize(sintba(0, 6)).high == 6
+    assert sfixba(3, 8, 0).resize(sfixba(0, 6, 0)).high == 6

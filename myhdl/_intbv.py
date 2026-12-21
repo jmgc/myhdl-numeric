@@ -502,6 +502,15 @@ class intbv(bitarray):
     def __repr__(self):
         return "intbv(" + repr(self._val) + ")"
 
+    # the numeric-only methods bitarray provides
+    for _name in ('resize', 'swap', 'unsigned', 'internal',
+                  'and_reduce', 'or_reduce', 'xor_reduce'):
+        def _refuse(self, *args, _name=_name, **kwargs):
+            raise TypeError("intbv has no {0}: use uintba or sintba"
+                            .format(_name))
+        locals()[_name] = _refuse
+    del _name, _refuse
+
     def signed(self):
         ''' return integer with the signed value of the intbv instance
 
