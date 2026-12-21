@@ -5708,6 +5708,25 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
             node.vhd = copy(node.value.vhd)
         node.vhdOri = copy(node.vhd)
 
+    def visit_Assign(self, node):
+        self.generic_visit(node)
+        # f[:] = x copies x's bits into f. When x is an sfixba of f's own
+        # format, its bits are its value in that format: type the target
+        # with the format, so no cast reinterprets them as an integer.
+        for target in node.targets:
+            if isinstance(target, ast.Subscript) and \
+                    isinstance(target.slice, ast.Slice) and \
+                    target.slice.lower is None and \
+                    target.slice.upper is None and \
+                    isinstance(getattr(target.value, 'vhd', None),
+                               vhd_sfixed) and \
+                    isinstance(getattr(node.value, 'vhd', None),
+                               vhd_sfixed) and \
+                    tuple(node.value.vhd.size) == \
+                    tuple(target.value.vhd.size):
+                target.vhd = copy(target.value.vhd)
+                target.vhdOri = copy(target.vhd)
+
     def visit_Assert(self, node):
         self.visit(node.test)
         node.test.vhd = vhd_boolean()
@@ -6278,10 +6297,6 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
             upper = self.getVal(node.slice.upper)
         if node.value.vhd.from_intbv and not isinstance(node.ctx, ast.Store):
             node.vhd = vhd_unsigned(lower - upper)
-        elif issubclass(t, vhd_sfixed) and isinstance(node.ctx, ast.Store) \
-                and node.slice.lower is None and node.slice.upper is None:
-            # f[:] = x assigns the value in f's own format, as in Python
-            node.vhd = copy(node.value.vhd)
         else:
             if issubclass(t, vhd_sfixed):
                 node.vhd = t((lower - upper - 1, 0))
