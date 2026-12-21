@@ -3273,7 +3273,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             arg = fn.value
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             opening, closing = '', ''
-            if isinstance(arg.vhd, vhd_unsigned):
+            # a plain bitarray may be a std_logic_vector: cast it as well
+            if isinstance(arg.vhd, vhd_unsigned) or \
+                    (f is bitarray.signed and type(arg.vhd) is vhd_vector):
                 opening, closing = "signed(", ")"
             self.write(pre)
             self.write(opening)
@@ -3286,7 +3288,7 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             arg = fn.value
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             opening, closing = '', ''
-            if isinstance(arg.vhd, vhd_signed):
+            if isinstance(arg.vhd, vhd_signed) or type(arg.vhd) is vhd_vector:
                 opening, closing = "unsigned(", ")"
             self.write(pre)
             self.write(opening)

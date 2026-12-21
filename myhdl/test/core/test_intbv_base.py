@@ -231,4 +231,43 @@ def test_bitarray_operands_keep_raw_bits():
     assert repr(b3 | b8) == "bitarray('11110101', high=8, low=0)"
     assert repr(b3 ^ b8) == "bitarray('11110101', high=8, low=0)"
     assert repr(b8 & b3) == "bitarray('00000000', high=8, low=0)"
-    assert repr(sfixba(b3)) == 'sfixba(-0x3., high=3, low=0)'
+    # sfixba construction and in-place operators (values fail if these
+    # sites read the bitarray through bitarray.signed())
+    assert repr(sfixba(b3, 4, 0)) == 'sfixba(+0x5., high=4, low=0)'
+    x = sfixba(1.5, 4, -2)
+    x += bitarray(0b11, 1, -1)
+    assert repr(x) == 'sfixba(+0x1.0, high=4, low=-2)'
+    x = sfixba(1.5, 4, -2)
+    x -= bitarray(0b11, 1, -1)
+    assert repr(x) == 'sfixba(+0x2.0, high=4, low=-2)'
+
+
+BITS_COMPARE = "compare uintba\\(...\\) or sintba\\(...\\) of it"
+
+
+@pytest.mark.parametrize('number', [5, True, intbv(5)[3:], modbv(5)[3:]],
+                         ids=['int', 'bool', 'intbv', 'modbv'])
+def test_bitarray_number_equality_raises(number):
+    b = bitarray(5, 3, 0)
+    with pytest.raises(TypeError, match=BITS_COMPARE):
+        b == number
+    with pytest.raises(TypeError, match=BITS_COMPARE):
+        number == b
+    with pytest.raises(TypeError, match=BITS_COMPARE):
+        b != number
+    with pytest.raises(TypeError, match=BITS_COMPARE):
+        number != b
+    with pytest.raises(TypeError, match=BITS_COMPARE):
+        concat(True, False, True) == number
+
+
+def test_numeric_equality_unchanged():
+    b = bitarray(5, 3, 0)
+    assert b == bitarray(5, 3, 0)
+    assert not (b != bitarray(5, 3, 0))
+    assert b == uintba(5, 3)
+    assert uintba(5, 3) == 5
+    assert uintba(5, 3) == intbv(5)[3:]
+    assert sintba(-1, 3) == -1
+    assert sfixba(1.5, 4, -2) == 1.5
+    assert uintba(concat(True, False, True)) == 5

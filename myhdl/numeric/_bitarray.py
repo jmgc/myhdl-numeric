@@ -43,13 +43,24 @@ def _isIntbv(obj):
 
 
 def _signedOperand(value):
-    """value.signed() as the numeric operators use it.
+    """An operand as the numeric operators combine it.
 
-    A plain bitarray keeps its raw bits (a copy), as bitarray.signed() did
-    before it came to read the bits as a two's complement number."""
+    A plain bitarray gives a copy of its raw bits; any other numeric value
+    gives its signed view, value.signed()."""
     if type(value) is bitarray:
         return copy(value)
     return value.signed()
+
+
+def _refuseNumberCompare(self, other):
+    """Raise TypeError when a plain bitarray is compared with a number.
+
+    Raw bits have no numeric value: comparing them with an int, a bool, an
+    intbv or a modbv must say which reading (unsigned or signed) is meant."""
+    if type(self) is bitarray and (isinstance(other, int) or _isIntbv(other)):
+        raise TypeError("a bitarray (raw bits) does not compare with %s: "
+                        "compare uintba(...) or sintba(...) of it"
+                        % type(other).__name__)
 
 
 class bitarray:
@@ -470,7 +481,9 @@ class bitarray:
             self._val |= ((value & mask) << (j - self._low))
         else:
             i = key.__index__()
-            if (val in (0, 1)) or (val is bool):
+            # a plain bitarray refuses to compare with an int
+            if (type(val) is not bitarray) and \
+                    ((val in (0, 1)) or (val is bool)):
                 val = bool(val)
             elif _isNumeric(val) and (len(val) == 1):
                 val = bool(val)
@@ -641,6 +654,7 @@ class bitarray:
 
     # comparisons
     def __eq__(self, other):
+        _refuseNumberCompare(self, other)
         if _isNumeric(other):
             if (self._high == other.high) and \
                     (self._low == other.low):
@@ -651,6 +665,7 @@ class bitarray:
             return NotImplemented
 
     def __ne__(self, other):
+        _refuseNumberCompare(self, other)
         if _isNumeric(other):
             return (self._high != other.high) or \
                 (self._low != other.low) or \

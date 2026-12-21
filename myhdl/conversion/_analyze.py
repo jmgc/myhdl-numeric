@@ -53,7 +53,7 @@ from .._util import _isTupleOfInts, _flatten, _makeAST, _isTupleOfFloats, _isTup
 from .._resolverefs import _AttrRefTransformer
 from ..numeric._conversion import numeric_functions_dict, \
     numeric_attributes_dict
-from ..numeric._bitarray import bitarray, _isNumeric
+from ..numeric._bitarray import bitarray, _isNumeric, _isIntbv
 
 
 
@@ -954,11 +954,34 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
             for arg in node.args:
                 self.visit(arg)
 
+    def _refuseBitsNumberCompare(self, node, left, right):
+        """A plain bitarray (raw bits, e.g. a concat result) compared with
+        an int, bool, intbv or modbv is refused, as in simulation."""
+        def init(n):
+            obj = getattr(n, 'obj', None)
+            if isinstance(obj, _Signal):
+                return obj._init
+            return obj
+
+        def isBits(obj):
+            return type(obj) is bitarray
+
+        def isNumber(obj):
+            return isinstance(obj, int) or _isIntbv(obj)
+
+        l, r = init(left), init(right)
+        if (isBits(l) and isNumber(r)) or (isNumber(l) and isBits(r)):
+            self.raiseError(node, _error.NotSupported,
+                            "comparing a bitarray (raw bits) with a number: "
+                            "compare uintba(...) or sintba(...) of it")
+
     def visit_Compare(self, node):
         node.obj = bool()
         for n in [node.left] + node.comparators:
             self.visit(n)
         op, arg = node.ops[0], node.comparators[0]
+        if isinstance(op, (ast.Eq, ast.NotEq)):
+            self._refuseBitsNumberCompare(node, node.left, arg)
         # node.expr.target = self.getObj(arg)
         # arg.target = self.getObj(node.expr)
         # detect specialized case for the test
