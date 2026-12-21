@@ -46,8 +46,8 @@ To start, let's recall how the Gray encoder in MyHDL looks like::
    def bin2gray(B, G, width):
        """ Gray encoder.
 
-       B -- input intbv signal, binary encoded
-       G -- output intbv signal, gray encoded
+       B -- input uintba signal, binary encoded
+       G -- output uintba signal, gray encoded
        width -- bit width
        """
 

@@ -48,6 +48,37 @@ place.
 
 * Cosimulation assigns 0 (an int) for a value that is not hex, z or x.
 
+* intbv and modbv are deprecated: use uintba (unsigned) or sintba (signed),
+  which wrap. Creating an intbv or a modbv gives a PendingDeprecationWarning
+  ("intbv is deprecated: use uintba (unsigned) or sintba (signed)", "modbv is
+  deprecated: use uintba or sintba, which wrap"). Python hides it by default:
+  show it with python -W default::PendingDeprecationWarning or in pytest's
+  warnings summary. intbv and modbv keep working; a later release changes the
+  warning to DeprecationWarning. Simulation and conversion of existing designs
+  emit no warning of their own.
+
+  Migration:
+  - intbv(0)[8:]                     -> uintba(0, 8)
+  - intbv(0, min=-8, max=8)          -> sintba(0, 4)
+  - modbv(0)[8:]                     -> uintba(0, 8) (already wraps)
+  - modbv(0, min=-2**(n-1), max=2**(n-1)) -> sintba(0, n)
+  - a.signed() on an unsigned intbv  -> sintba(a)
+  - a & 3 on an intbv                -> a & uintba(3, a)
+  - an intbv range that isn't a power of two (min=-3, max=10) has no numeric
+    equivalent: use the smallest type that holds it, and check the bounds in
+    the design (an assert in the test bench, or a clamp).
+  - a modbv range that isn't a power of two: write the modulo in the design,
+    count.next = (count + 1) % 10, on a type wide enough.
+
+* The manual teaches the numeric types (uintba, sintba, sfixba, bitarray)
+  and the @block API; intbv and modbv are described as legacy types.
+
+* toVerilog: the reset branch of an always_seq block converts numeric
+  signals (it raised AssertionError).
+
+* A list of signals inside an elaborated @block converts to a memory (the
+  conversion lost it: "Object type is not supported in this context").
+
 Release 0.9.0 11-Jul-2015 
 -------------------------
 

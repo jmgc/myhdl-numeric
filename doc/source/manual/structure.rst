@@ -135,7 +135,7 @@ any of its bits asserted. The ``grant_vector`` is an output
 bit vector with just a single bit asserted, or none.
 Such a module is typically based on bit vectors because
 they are easy to process in RTL code. In MyHDL, a bit vector
-is modeled using the :class:`intbv` type.
+is modeled using the ``uintba`` type.
 
 We need a way to "connect" the list of signals to the 
 bit vector and vice versa. Of course, we can do this with explicit
@@ -146,12 +146,12 @@ example, we can construct a ``request_vector`` as a
     request_vector = ConcatSignal(*reversed(request_list)
 
 Note that we reverse the list first. This is done because the index range
-of lists is the inverse of the range of :class:`intbv` bit vectors.
+of lists is the inverse of the range of bit vectors.
 By reversing, the indices correspond to the same bit.
 
 The inverse problem exist for the ``grant_vector``. It would be defined as follows::
 
-    grant_vector = Signal(intbv(0)[M:])
+    grant_vector = Signal(uintba(0, M))
 
 To construct a list of signals that are connected automatically to the
 bit vector, we can use the :class:`Signal` call interface to construct

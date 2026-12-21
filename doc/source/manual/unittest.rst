@@ -153,19 +153,19 @@ all Gray codes up to a certain order ``MAX_WIDTH``. ::
        """ Check that only one bit changes in successive codewords """
 
        def test(B, G, width):
-           B.next = intbv(0)
+           B.next = 0
            yield delay(10)
            for i in range(1, 2**width):
                G_Z.next = G
-               B.next = intbv(i)
+               B.next = i
                yield delay(10)
                diffcode = bin(G ^ G_Z)
                self.assertEqual(diffcode.count('1'), 1)
 
        for width in range(1, MAX_WIDTH):
-           B = Signal(intbv(-1))
-           G = Signal(intbv(0))
-           G_Z = Signal(intbv(0))
+           B = Signal(uintba(0, width))
+           G = Signal(uintba(0, width))
+           G_Z = Signal(uintba(0, width))
            dut = bin2gray(B, G, width)
            check = test(B, G, width)
            sim = Simulation(dut, check)
@@ -184,7 +184,7 @@ sort the result list, we should get a range of numbers::
        def test(B, G, width):
            actual = []
            for i in range(2**width):
-               B.next = intbv(i)
+               B.next = i
                yield delay(10)
                actual.append(int(G))
            actual.sort()
@@ -192,8 +192,8 @@ sort the result list, we should get a range of numbers::
            self.assertEqual(actual, expected)
 
        for width in range(1, MAX_WIDTH):
-           B = Signal(intbv(-1))
-           G = Signal(intbv(0))
+           B = Signal(uintba(0, width))
+           G = Signal(uintba(0, width))
            dut = bin2gray(B, G, width)
            check = test(B, G, width)
            sim = Simulation(dut, check)
@@ -330,7 +330,7 @@ is as follows::
 
            def stimulus(B, G, n):
                for i in range(2**n):
-                   B.next = intbv(i)
+                   B.next = i
                    yield delay(10)
                    Rn.append(bin(G, width=n))
 
@@ -338,8 +338,8 @@ is as follows::
            for n in range(2, MAX_WIDTH):
                Ln = nextLn(Ln)
                del Rn[:]
-               B = Signal(intbv(-1))
-               G = Signal(intbv(0))
+               B = Signal(uintba(0, n))
+               G = Signal(uintba(0, n))
                dut = bin2gray(B, G, n)
                stim = stimulus(B, G, n)
                sim = Simulation(dut, stim)

@@ -64,17 +64,17 @@ add print statements to follow the simulation behavior::
 
        """
 
-       print "-- Transmitting %s --" % hex(data)
-       print "TX: start bit"      
+       print("-- Transmitting %s --" % hex(data))
+       print("TX: start bit")
        tx.next = 0
        yield delay(duration)
 
        for i in range(8):
-           print "TX: %s" % data[i]
+           print("TX: %s" % data[i])
            tx.next = data[i]
            yield delay(duration)
 
-       print "TX: stop bit"      
+       print("TX: stop bit")
        tx.next = 1
        yield delay(duration)
 
@@ -88,7 +88,7 @@ modeled as follows::
    def stimulus():
        tx = Signal(1)
        for val in testvals:
-           txData = intbv(val)
+           txData = uintba(val, 8)
            yield rs232_tx(tx, txData)
 
 .. index:: single: wait; for the completion of a generator
@@ -153,20 +153,20 @@ following generator function::
        # wait on start bit until timeout
        yield rx.negedge, delay(timeout)
        if rx == 1:
-           raise StopSimulation, "RX time out error"
+           raise StopSimulation("RX time out error")
 
        # sample in the middle of the bit duration
        yield delay(duration // 2)
-       print "RX: start bit"
+       print("RX: start bit")
 
        for i in range(8):
            yield delay(duration)
-           print "RX: %s" % rx
+           print("RX: %s" % rx)
            data[i] = rx
 
        yield delay(duration)
-       print "RX: stop bit"
-       print "-- Received %s --" % hex(data)
+       print("RX: stop bit")
+       print("-- Received %s --" % hex(data))
 
 If the timeout condition is triggered, the receive bit ``rx`` will still be
 ``1``. In that case, we raise an exception to stop the simulation. The
@@ -182,9 +182,9 @@ together, as follows::
    def test():
        tx = Signal(1)
        rx = tx
-       rxData = intbv(0)
+       rxData = uintba(0, 8)
        for val in testvals:
-           txData = intbv(val)
+           txData = uintba(val, 8)
            yield rs232_rx(rx, rxData), rs232_tx(tx, txData)
 
 Both forked generators will run concurrently, and the original generator will
@@ -227,9 +227,9 @@ for the receive procedure::
    def testTimeout():
        tx = Signal(1)
        rx = Signal(1)
-       rxData = intbv(0)
+       rxData = uintba(0, 8)
        for val in testvals:
-           txData = intbv(val)
+           txData = uintba(val, 8)
            yield rs232_rx(rx, rxData, timeout=4*T_9600-1), rs232_tx(tx, txData)
 
 The simulation now stops with a timeout exception after a few transmit cycles::
@@ -254,9 +254,9 @@ follows, to run the transmitter at a faster rate::
    def testNoJoin():
        tx = Signal(1)
        rx = tx
-       rxData = intbv(0)
+       rxData = uintba(0, 8)
        for val in testvals:
-           txData = intbv(val)
+           txData = uintba(val, 8)
            yield rs232_rx(rx, rxData), rs232_tx(tx, txData, duration=T_10200)
 
 Simulating this shows how the transmission of the new byte starts before the
@@ -288,9 +288,9 @@ follows::
    def testJoin():
        tx = Signal(1)
        rx = tx
-       rxData = intbv(0)
+       rxData = uintba(0, 8)
        for val in testvals:
-           txData = intbv(val)
+           txData = uintba(val, 8)
            yield join(rs232_rx(rx, rxData), rs232_tx(tx, txData, duration=T_10200))
 
 Now, transmission of a new byte only starts when the previous one is received::
@@ -369,12 +369,12 @@ explicitly: for example, when the Signal is used as a dictionary key, or when it
 used in an expression.  One option is to use the ``val`` attribute, as in this
 example.  Another possibility is to use the ``int()`` or ``bool()`` functions to
 typecast the Signal to an integer or a boolean value. These functions are also
-useful with :class:`intbv` objects.
+useful with the numeric types.
 
 As a second example, we will demonstrate how to use a list to model a
 synchronous fifo::
 
-   def fifo(dout, din, re, we, empty, full, clk, maxFilling=sys.maxint):
+   def fifo(dout, din, re, we, empty, full, clk, maxFilling=sys.maxsize):
 
        """ Synchronous fifo model based on a list.
 
@@ -460,7 +460,7 @@ the doc string is omitted for brevity)::
                    try:
                        dout.next = memory[addr.val]
                    except KeyError:
-                       raise Error, "Uninitialized address %s" % hex(addr)
+                       raise Error("Uninitialized address %s") % hex(addr)
 
        return access
 
@@ -473,7 +473,7 @@ access error is now reported as follows::
    Traceback (most recent call last):
    ...
      File "sparseMemory.py", line 61, in access
-       raise Error, "Uninitialized address %s" % hex(addr)
+       raise Error("Uninitialized address %s") % hex(addr)
    Error: Uninitialized address 0x33
 
 
@@ -484,7 +484,7 @@ underflow and overflow errors::
        pass
 
 
-   def fifo2(dout, din, re, we, empty, full, clk, maxFilling=sys.maxint):
+   def fifo2(dout, din, re, we, empty, full, clk, maxFilling=sys.maxsize):
 
        memory = []
 
@@ -496,12 +496,12 @@ underflow and overflow errors::
                try:
                    dout.next = memory.pop()
                except IndexError:
-                   raise Error, "Underflow -- Read from empty fifo"
+                   raise Error("Underflow -- Read from empty fifo")
            filling = len(memory)
            empty.next = (filling == 0)
            full.next = (filling == maxFilling)
            if filling > maxFilling:
-               raise Error, "Overflow -- Max filling %s exceeded" % maxFilling
+               raise Error("Overflow -- Max filling %s exceeded") % maxFilling
 
        return access
 
@@ -574,16 +574,16 @@ monitor their operation through some print statements::
    def Producer(q):
        yield delay(120)
        for i in range(5):
-           print "%s: PUT item %s" % (now(), i)
+           print("%s: PUT item %s" % (now(), i))
            q.put(i)
            yield delay(max(5, 45 - 10*i))
 
    def Consumer(q):
        yield delay(100)
        while 1:
-           print "%s: TRY to get item" % now()
+           print("%s: TRY to get item" % now())
            yield q.get()
-           print "%s: GOT item %s" % (now(), q.item)
+           print("%s: GOT item %s" % (now(), q.item))
            yield delay(30)
 
    def main():

@@ -198,13 +198,13 @@ Regular signals
 	This method returns a :class:`_SliceSignal` shadow signal.
 
 
-.. class:: ResetSignal(val, active, async)
+.. class:: ResetSignal(val, active, isasync)
 
-    This Signal subclass defines reset signals. *val*, *active*, and *async*
+    This Signal subclass defines reset signals. *val*, *active*, and *isasync*
     are mandatory arguments.
     *val* is a boolean value that specifies the intial value,
     *active* is a boolean value that specifies the active level.
-    *async* is a boolean value that specifies the reset style:
+    *isasync* is a boolean value that specifies the reset style:
     asynchronous (``True``) or synchronous (``False``).
 
     This class should be used in conjunction with the :func:`always_seq`
@@ -222,7 +222,7 @@ Shadow signals
     Parameters *left*  and *right* have the usual meaning for slice
     indices: in particular, *left* is non-inclusive but *right*
     is inclusive. *sig* should be appropriate for slicing and indexing, which
-    means it should be based on :class:`intbv` in practice.
+    means it should be based on a numeric type (or :class:`intbv`) in practice.
 
     The class constructor is not intended to be used explicitly. Instead,
     use the call interface of a regular signal.The following calls are equivalent::
@@ -238,7 +238,8 @@ Shadow signals
 
    You can pass an arbitrary number of arguments to the constructor.  The
    arguments should be bit-oriented with a defined number of bits.  The following
-   argument types are supported: :class:`intbv` objects with a defined bit width,
+   argument types are supported: the numeric types ``uintba``, ``sintba``,
+   ``sfixba`` and ``bitarray``, :class:`intbv` objects with a defined bit width,
    :class:`bool` objects, signals of the previous objects, and bit strings.
 
    The new signal follows the value changes of the signal arguments. The non-signal
@@ -431,10 +432,160 @@ generators from local generator functions.
    The *reset* parameter should a :class:`ResetSignal` object.
 
 
+.. _ref-block:
+
+Blocks
+------
+
+.. function:: block(func)
+
+   The :func:`block` decorator turns a function that returns generators
+   (and instances of other blocks) into a block. Calling the decorated
+   function elaborates the design and returns a block instance, which can
+   be simulated, converted and verified with the methods below.
+
+   .. method:: run_sim(duration=None, quiet=0)
+
+      Simulates the block instance. Without *duration*, the simulation runs
+      until there are no more events or :exc:`StopSimulation` is raised. A
+      later call continues the same simulation.
+
+   .. method:: quit_sim()
+
+      Ends the simulation started with :meth:`run_sim`.
+
+   .. method:: config_sim(trace=False, **kwargs)
+
+      Configures the simulation: with *trace* ``True``, signal waveforms
+      are written to a VCD file (*kwargs* are attributes of
+      :func:`traceSignals`, such as ``filename``).
+
+   .. method:: convert(hdl='Verilog', **kwargs)
+
+      Converts the block instance to Verilog or VHDL (*hdl* ``'VHDL'``).
+      *path* gives the destination folder and *name* the module and file
+      name. Verilog only: *testbench* (default ``True``) writes a test
+      bench module, *trace* makes it dump waveforms, and *timescale*
+      defaults to ``'1ns/10ps'``. Other keyword arguments set attributes
+      of :func:`toVerilog` or :func:`toVHDL`.
+
+   .. method:: verify_convert()
+
+      Converts the block instance, simulates the converted design with the
+      HDL simulator of :func:`verify`, and compares its output with that
+      of the MyHDL simulation. Returns ``0`` when they agree.
+
+   .. method:: analyze_convert()
+
+      Converts the block instance and checks the converted code with the
+      HDL analyzer of :func:`analyze`. Returns ``0`` on success.
+
+
 MyHDL data types
 ----------------
 
 MyHDL defines a number of data types that are useful for hardware description.
+
+.. _ref-numeric:
+
+The numeric types
+^^^^^^^^^^^^^^^^^
+
+The numeric types are bit vectors of a fixed width whose arithmetic follows
+the VHDL ``numeric_std`` and ``fixed_pkg`` packages, in simulation and in the
+converted code. They are mutable: slice assignment and augmented assignment
+change the value in place. A value that does not fit the width wraps (or,
+for ``sfixba``, saturates by default). See :ref:`hwtypes` for an
+introduction.
+
+.. class:: uintba(val, high)
+
+   An unsigned integer of *high* bits, indexed ``high-1`` down to ``0``.
+
+   *val* can be an :class:`int`, another numeric object (its bits), or a
+   string of ``0`` and ``1`` characters (which also gives the width). In
+   place of *high*, another numeric object gives its format. Attributes
+   *high* and *low* give the index range, and *min* and *max* the range of
+   values; :func:`len` gives the width.
+
+   ``+`` and ``-`` give the width of the wider operand and wrap; ``*`` gives
+   the sum of the widths. An :class:`int` operand takes the format of the
+   other operand. Indexing gives a :class:`bool`; slicing gives a ``uintba``
+   of the width of the slice.
+
+   .. method:: resize(high)
+
+      Returns the value with another width (or the format of a numeric
+      argument).
+
+   .. method:: and_reduce()
+               or_reduce()
+               xor_reduce()
+
+      Returns the AND, OR or XOR of all bits.
+
+   Converted to VHDL ``unsigned`` and Verilog ``reg``.
+
+.. class:: sintba(val, high)
+
+   A signed (two's complement) integer of *high* bits. Same interface as
+   ``uintba``; :meth:`resize` sign-extends. ``sintba(u)`` of a ``uintba``
+   *u* reads the same bits as signed, and ``uintba(s)`` of a ``sintba``
+   reads them as unsigned.
+
+   Converted to VHDL ``signed`` and Verilog ``reg signed``.
+
+.. class:: sfixba(val, high, low [, overflow] [, rounding] [, guard_bits])
+
+   A signed fixed-point number with integer bits ``high-1`` down to ``0``
+   (including the sign bit) and fraction bits ``-1`` down to *low*. Its
+   width is ``high - low``.
+
+   *val* can be an :class:`int`, a :class:`float`, or a numeric object.
+   In place of *high* and *low*, an ``sfixba`` gives its format. A value
+   that does not fit is rounded and saturated according to *overflow*
+   (``fixmath.overflows.saturate``, the default, or ``.wrap``) and
+   *rounding* (``fixmath.roundings.round``, the default, or ``.truncate``);
+   a :class:`fixmath` object can stand in for these arguments.
+
+   Arithmetic results grow as in ``fixed_pkg``: ``+`` and ``-`` give one
+   more integer bit than the wider operand and the finer of the two
+   fraction widths; ``*`` gives the sum of the formats. An :class:`int` or
+   :class:`float` operand takes the format of the ``sfixba`` operand.
+   :func:`float` gives the value, and :func:`int` the value rounded to an
+   integer. Format specs ``'b'``, ``'o'`` and ``'x'`` print the bits with a
+   binary point, e.g. ``format(sfixba(1.25, 4, -4), 'x') == '+1.4'``.
+
+   .. method:: resize(high, low)
+               resize(fmt)
+
+      Returns the value in another format, rounding and saturating
+      according to the object's :class:`fixmath`.
+
+   .. method:: scalb(n)
+
+      Returns the value multiplied by ``2**n``, by moving the binary point.
+
+   .. method:: abs()
+
+      Returns the absolute value, one integer bit wider.
+
+   Converted to VHDL ``sfixed`` (``IEEE.fixed_pkg``) and Verilog
+   ``reg signed``.
+
+.. class:: fixmath([overflow=None] [, rounding=None] [, guard_bits=None])
+
+   The rounding and overflow behavior of an ``sfixba``. *overflow* is
+   ``fixmath.overflows.saturate`` (default) or ``fixmath.overflows.wrap``;
+   *rounding* is ``fixmath.roundings.round`` (default) or
+   ``fixmath.roundings.truncate``; *guard_bits* defaults to 3.
+
+.. class:: bitarray(val, high, low)
+
+   Raw bits with no numeric value, as returned by :func:`concat` and held
+   by a :class:`ConcatSignal`. ``.unsigned()`` and ``.signed()`` read the
+   bits as a ``uintba`` or a ``sintba``. See :func:`concat` for the rules.
+   Converted to VHDL ``std_logic_vector`` and Verilog ``reg``.
 
 .. _ref-intbv:
 
@@ -443,12 +594,17 @@ The :class:`intbv` class
 
 .. class:: intbv([val=0] [, min=None]  [, max=None])
 
+    .. deprecated:: 1.0
+       Use ``uintba`` or ``sintba`` (see :ref:`hwtypes-legacy` for the
+       migration). Creating an :class:`intbv` gives a
+       :exc:`PendingDeprecationWarning`.
+
     This class represents :class:`int`\ -like objects with some
     additional features that make it suitable for hardware
     design.
 
     The *val* argument can be an :class:`int`, an :class:`intbv`
-or a bit string (a string with
+    or a bit string (a string with
     only '0's or '1's). For a bit string argument, the value is
     calculated as in ``int(bitstring, 2)``.  The optional *min* and
     *max* arguments can be used to specify the minimum and maximum
@@ -550,6 +706,10 @@ The :class:`modbv` class
 
 .. class:: modbv([val=0] [, min=None]  [, max=None])
 
+   .. deprecated:: 1.0
+      Use ``uintba`` or ``sintba``, which wrap. Creating a :class:`modbv`
+      gives a :exc:`PendingDeprecationWarning`.
+
    The :class:`modbv` class implements modular bit vector types.
 
    It is implemented as a subclass of :class:`intbv`
@@ -615,10 +775,10 @@ useful for hardware description.
    Returns the bits formed by concatenating the arguments, the first argument
    in the most significant position.
 
-   The following argument types are supported: :class:`intbv` objects with a
-   defined bit width, :class:`bool` objects, signals of the previous objects, and
-   bit strings. All these objects have a defined bit width. The numeric types
-   ``uintba``, ``sintba`` and ``sfixba``, and signals of them, are supported too.
+   The following argument types are supported: the numeric types ``uintba``,
+   ``sintba``, ``sfixba`` and ``bitarray``, :class:`intbv` objects with a
+   defined bit width, :class:`bool` objects, signals of the previous objects,
+   and bit strings. All these objects have a defined bit width.
 
    The first argument *base* is special as it does not need to have a
    defined bit width. In addition to
@@ -664,7 +824,7 @@ useful for hardware description.
    This function is modeled after the standard ``range`` function, but works in the
    downward direction. The returned interval is half-open, with the *high* index
    not included. *low* is optional and defaults to zero.  This function is
-   especially useful in conjunction with the :class:`intbv` class, that also works
+   especially useful in conjunction with the numeric types, that also work
    with downward indexing.
 
 :func:`instances`

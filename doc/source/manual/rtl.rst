@@ -84,7 +84,8 @@ The following is an example of a combinatorial multiplexer
        return muxLogic
 
    # Once we've created some signals...
-   z, a, b, sel = [Signal(intbv(0)) for i in range(4)]
+   z, a, b = [Signal(uintba(0, 8)) for i in range(3)]
+   sel = Signal(bool(0))
 
    # ...it can be instantiated as follows
    mux_1 = Mux(z, a, b, sel)
@@ -106,13 +107,11 @@ It is used in the test bench code to produce random input values
 
    def test():
    
-       print "z a b sel"
+       print("z a b sel")
        for i in range(8):
            a.next, b.next, sel.next = randrange(8), randrange(8), randrange(2)
            yield delay(10)
-           print "%s %s %s %s" % (z, a, b, sel)
-   
-   
+           print("%s %s %s %s" % (int(z), int(a), int(b), int(sel)))
    test_1 = test()
    sim = Simulation(mux_1, test_1).run()   
 
@@ -122,14 +121,14 @@ particular run produced the following output
 .. testoutput:: comb1
 
    z a b sel
+   3 3 0 1
+   4 4 6 1
+   2 2 0 1
    6 6 0 1
-   7 7 2 1
-   7 6 7 0
-   0 3 0 0
-   1 1 1 1
-   1 5 1 0
-   2 3 2 0
-   1 1 0 1
+   4 5 4 0
+   5 3 5 0
+   7 7 0 1
+   5 3 5 0
 
 .. _model-seq:
 
@@ -161,7 +160,7 @@ functionality.  It detects which signals need to be reset, and uses their
 initial values as the reset values. The reset signal itself needs to be
 specified as a :class:`ResetSignal` object. For example::
 
-    reset = ResetSignal(0, active=0, async=True)
+    reset = ResetSignal(0, active=0, isasync=True)
 
 The first parameter specifies the initial value. The *active* parameter
 specifies the value on which the reset is active, and the *async*
@@ -220,8 +219,9 @@ a small incrementer and a small number of patterns is a follows
    from random import randrange
 
    def testbench():
-       count, enable, clock = [Signal(intbv(0)) for i in range(3)]
-       reset = ResetSignal(0, active=ACTIVE_LOW, async=True)
+       count = Signal(uintba(0, 4))
+       enable, clock = [Signal(bool(0)) for i in range(2)]
+       reset = ResetSignal(0, active=ACTIVE_LOW, isasync=True)
 
        inc_1 = Inc(count, enable, clock, reset, n=4)
 
@@ -243,12 +243,12 @@ a small incrementer and a small number of patterns is a follows
 
        @instance
        def monitor():
-           print "enable  count"
+           print("enable  count")
            yield reset.posedge
            while 1:
                yield clock.posedge
                yield delay(1)
-               print "   %s      %s" % (enable, count)
+               print("   %s      %s" % (int(enable), int(count)))
 
        return clockGen, stimulus, inc_1, monitor
 
@@ -261,18 +261,18 @@ The simulation produces the following output
 .. testoutput:: seq1
 
    enable  count
+      0      0
+      0      0
       1      1
-      0      1
+      1      2
+      1      3
+      1      0
+      1      1
       1      2
       1      3
       0      3
+      0      3
       1      0
-      1      1
-      1      2
-      1      3
-      1      0
-      0      0
-      1      1
 
 .. _mode-seq-templ-alt:
 
@@ -440,7 +440,7 @@ enabled, is shown below:
        SOF = Signal(bool(0))
        syncFlag = Signal(bool(0))
        clk = Signal(bool(0))
-       reset = ResetSignal(1, active=ACTIVE_LOW, async=True)
+       reset = ResetSignal(1, active=ACTIVE_LOW, isasync=True)
        state = Signal(t_State.SEARCH)
 
        framectrl = FramerCtrl(SOF, state, syncFlag, clk, reset)
@@ -463,8 +463,7 @@ enabled, is shown below:
 
        @always_seq(clk.posedge, reset=reset)
        def output_printer():
-           print syncFlag, SOF, state
-       
+           print(syncFlag, SOF, state)
        return framectrl, clkgen, stimulus, output_printer
 
    tb_fsm = traceSignals(testbench)
@@ -477,37 +476,37 @@ enabled, is shown below:
    False False SEARCH
    False False SEARCH
    False False SEARCH
-   1 False SEARCH
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False SEARCH
-   0 False SEARCH
-   0 False SEARCH
-   1 False SEARCH
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   0 False CONFIRM
-   1 False CONFIRM
-   0 False SYNC
-   0 False SYNC
-   0 False SYNC
-   0 False SYNC
-   0 False SYNC
-   0 False SYNC
-   0 False SYNC
-   1 True SYNC
-   0 False SYNC
-   0 False SYNC
+   True False SEARCH
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   False False SEARCH
+   False False SEARCH
+   False False SEARCH
+   True False SEARCH
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   False False CONFIRM
+   True False CONFIRM
+   False False SYNC
+   False False SYNC
+   False False SYNC
+   False False SYNC
+   False False SYNC
+   False False SYNC
+   False False SYNC
+   True True SYNC
+   False False SYNC
+   False False SYNC
 
 .. testcleanup:: sm1
    
@@ -524,8 +523,8 @@ Signals are dumped in a suitable format. This format is inferred at the
 :class:`Signal` construction time, from the type of the initial value. In
 particular, :class:`bool` signals are dumped as single bits. (This only works
 starting with Python 2.3, when :class:`bool` has become a separate type).
-Likewise, :class:`intbv` signals with a defined bit width are dumped as bit
-vectors. To support the general case, other types of signals are dumped as a
+Likewise, signals of the numeric types (``uintba``, ``sintba``, ``sfixba``,
+``bitarray``) are dumped as bit vectors. To support the general case, other types of signals are dumped as a
 string representation, as returned by the standard :func:`str` function.
 
 .. warning::

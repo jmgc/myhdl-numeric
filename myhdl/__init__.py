@@ -31,14 +31,19 @@ delay -- callable to model delay in a yield statement
 posedge -- callable to model a rising edge on a signal in a yield statement
 negedge -- callable to model a falling edge on a signal in a yield statement
 join -- callable to join clauses in a yield statement
-intbv -- mutable integer class with bit vector facilities
-modbv -- modular bit vector class
+uintba -- unsigned integer bit vector (VHDL unsigned)
+sintba -- signed integer bit vector (VHDL signed)
+sfixba -- signed fixed-point bit vector (VHDL sfixed)
+fixmath -- rounding and overflow behavior of sfixba
+bitarray -- raw bits (VHDL std_logic_vector)
+intbv -- deprecated: mutable integer class with bit vector facilities
+modbv -- deprecated: modular bit vector class
 downrange -- function that returns a downward range
 bin -- returns a binary string representation.
        The optional width specifies the desired string
        width: padding of the sign-bit is used.
-concat -- function to concat ints, bitstrings, bools, intbvs, Signals
-       -- returns an intbv
+concat -- function to concat numeric values, bools, bitstrings, Signals
+       -- returns a bitarray, or the type of a numeric first argument
 instances -- function that returns all instances defined in a function
 always --
 always_comb -- decorator that returns an input-sensitive generator

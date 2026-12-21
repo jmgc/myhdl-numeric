@@ -69,20 +69,21 @@ Now we get::
 
 When a generator function is called, it returns a generator object. A generator
 object supports the iterator protocol, which is an expensive way of saying that
-you can let it generate subsequent values by calling its :func:`next` method::
+you can let it generate subsequent values by calling the built-in :func:`next`
+function on it::
 
    >>> g = generator()
-   >>> g.next()
+   >>> next(g)
    0
-   >>> g.next()
+   >>> next(g)
    1
-   >>> g.next()
+   >>> next(g)
    2
-   >>> g.next()
+   >>> next(g)
    3
-   >>> g.next()
+   >>> next(g)
    4
-   >>> g.next()
+   >>> next(g)
    Traceback (most recent call last):
      File "<stdin>", line 1, in ?
    StopIteration

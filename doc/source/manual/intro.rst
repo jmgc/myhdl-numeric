@@ -24,7 +24,7 @@ called :file:`hello1.py`::
 
        @always(interval)
        def sayHello():
-           print "%s Hello World!" % now()
+           print("%s Hello World!" % now())
 
        return sayHello
 
@@ -109,7 +109,7 @@ that is sensitive to a positive edge on a clock signal::
 
        @always(clk.posedge)
        def sayHello():
-           print "%s Hello World!" % now()
+           print("%s Hello World!" % now())
 
        return sayHello
 
@@ -213,7 +213,7 @@ Similarly, we can define a general :func:`Hello` function as follows::
 
        @always(clk.posedge)
        def sayHello():
-           print "%s Hello %s" % (now(), to)
+           print("%s Hello %s" % (now(), to))
 
        return sayHello
 

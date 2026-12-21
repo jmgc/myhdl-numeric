@@ -112,8 +112,8 @@ ROM memory
   indexing into a tuple of integers.
 
 Signed arithmetic
-  In MyHDL, working with negative numbers is trivial: one just uses an
-  ``intbv`` object with an appropriate constraint on its values.  In
+  In MyHDL, working with negative numbers is trivial: one just uses a
+  ``sintba`` object of the appropriate width.  In
   contrast, both Verilog and VHDL make a difference between an
   unsigned and a signed representation. To work with negative values,
   the user has to declare a signed variable explicitly. But when
@@ -129,12 +129,11 @@ Signed arithmetic
   designer will have to match the operands manually by adding
   resizings and type casts.
 
-  In MyHDL, these issues don't exist because ``intbv`` objects simply
-  work as (constrained) integers. Moreover, the convertor automates
-  the cumbersome tasks that are required in Verilog and
-  VHDL. It uses signed or unsigned types based on the value
-  constraints of the intbv objects, and automatically performs the
-  required sign extensions, resizings, and type casts.
+  In MyHDL, the numeric types follow the VHDL ``numeric_std`` and
+  ``fixed_pkg`` rules in simulation already, so the simulated design and
+  the converted one compute the same values. The convertor maps ``uintba``
+  to unsigned and ``sintba`` to signed types, and performs the required
+  sign extensions, resizings, and type casts, in VHDL and in Verilog.
 
 
 User-defined code
@@ -193,28 +192,23 @@ The most important restriction regards object types.  Only a limited
 amount of types can be converted. Python :class:`int` is mapped
 to Verilog or VHDL integers. All
 other supported types need to have a defined bit width. The
-supported types are the Python :class:`bool` type, the MyHDL
-:class:`intbv` type, and MyHDL enumeration types returned by function
-:func:`enum`.
+supported types are the Python :class:`bool` type, the numeric types
+``uintba``, ``sintba``, ``sfixba`` and ``bitarray`` (see :ref:`hwtypes`),
+MyHDL enumeration types returned by function :func:`enum`, and, for
+existing designs, the deprecated :class:`intbv` type.
 
-.. index:: single: intbv; conversion
+.. index:: single: uintba; conversion
+           single: sintba; conversion
+           single: sfixba; conversion
 
-:class:`intbv` objects must be constructed so that a bit width can be
-inferred.  This can be done by specifying minimum and maximum values,
-e.g. as follows::
+A numeric object always has a bit width, e.g.::
 
-   index = intbv(0, min=MIN, max=MAX)
+   index = uintba(0, N)
+   offset = sintba(0, N)
+   gain = sfixba(0.5, 2, -6)
 
-The Verilog converter supports :class:`intbv` objects that can take
-negative values.
-
-Alternatively, a slice can be taken from an :class:`intbv` object as
-follows::
-
-   index = intbv(0)[N:]
-
-Such as slice returns a new :class:`intbv` object, with minimum value
-``0`` , and maximum value ``2**N``.
+An :class:`intbv` must be constructed so that a bit width can be inferred:
+with *min* and *max* values, or by slicing, as in ``intbv(0)[N:]``.
 
 In addition to the scalar types described above, the convertor also
 supports a number of tuple and list based types. The mapping from
@@ -228,9 +222,17 @@ MyHDL types is summarized in the following table.
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
 | ``bool``                                   | ``std_logic``                 | \(1)      | ``reg``                       |           |
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
-| ``intbv`` with ``min >= 0``                | ``unsigned``                  | \(2)      | ``reg``                       |           |
+| ``uintba``                                 | ``unsigned``                  | \(2)      | ``reg``                       |           |
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
-| ``intbv`` with  ``min < 0``                | ``signed``                    | \(2)      | ``reg signed``                |           |
+| ``sintba``                                 | ``signed``                    | \(2)      | ``reg signed``                |           |
++--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
+| ``sfixba``                                 | ``sfixed``                    | \(6)      | ``reg signed``                | \(7)      |
++--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
+| ``bitarray`` (raw bits)                    | ``std_logic_vector``          | \(1)      | ``reg``                       |           |
++--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
+| ``intbv`` with ``min >= 0`` (deprecated)   | ``unsigned``                  | \(2)      | ``reg``                       |           |
++--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
+| ``intbv`` with  ``min < 0`` (deprecated)   | ``signed``                    | \(2)      | ``reg signed``                |           |
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
 | ``enum``                                   | dedicated enumeration type    |           | ``reg``                       |           |
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
@@ -238,9 +240,9 @@ MyHDL types is summarized in the following table.
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
 | ``list`` of ``bool``                       | ``array of std_logic``        |           | ``reg``                       | \(5)      |
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
-| ``list`` of ``intbv`` with ``min >= 0``    | ``array of unsigned``         | \(4)      | ``reg``                       | \(4)\(5)  |
+| ``list`` of ``uintba``                     | ``array of unsigned``         | \(4)      | ``reg``                       | \(4)\(5)  |
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
-| ``list`` of ``intbv`` with ``min < 0``     | ``array of signed``           | \(4)      | ``reg signed``                | \(4)\(5)  |
+| ``list`` of ``sintba``                     | ``array of signed``           | \(4)      | ``reg signed``                | \(4)\(5)  |
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
 
 
@@ -260,23 +262,35 @@ Notes:
    should be the rhs of an assignment.
 
 (4)
-   All list members should have identical value constraints.
+   All list members should have the same type and width (for an
+   :class:`intbv`, identical value constraints).
 
 
 (5)
    Lists are mapped to Verilog memories.
 
+(6)
+   The VHDL ``sfixed`` type is that of ``IEEE.fixed_pkg`` (VHDL-2008, which
+   the convertor emits). For tools without it, the ``vhdl`` directory of
+   the distribution has the VHDL-93 compatible implementation.
+
+(7)
+   Verilog has no fixed-point type. An ``sfixba`` is a ``reg signed`` of its
+   width, and the convertor emits the alignment, rounding and saturation
+   of ``fixed_pkg`` as Verilog functions, so both languages compute the
+   same bits.
+
 
 The table as presented applies to MyHDL variables. The convertor also
-supports MyHDL signals that use ``bool``, ``intbv`` or ``enum``
-objects as their underlying type. For VHDL, these are mapped to VHDL signals
+supports MyHDL signals that use ``bool``, a numeric type, ``intbv`` or
+``enum`` objects as their underlying type. For VHDL, these are mapped to VHDL signals
 with an underlying type as specified in the table above. Verilog doesn't have
 the signal concept. For Verilog, a MyHDL signal is mapped to a Verilog
 ``reg`` as in the table above, or to a Verilog ``wire``, depending
 on the signal usage.
 
 The convertor supports MyHDL list of signals provided the underlying
-signal type is either ``bool`` or ``intbv``. They may be mapped to a
+signal type is ``bool``, a numeric type or ``intbv``. They may be mapped to a
 VHDL signal with a VHDL type as specified in the table, or to a
 Verilog memory.  However, list of signals are not always mapped to a
 corresponding VHDL or Verilog object.  See :ref:`conv-listofsigs` for
@@ -313,11 +327,11 @@ converter, possibly qualified with restrictions or usage notes.
 
 :keyword:`pass`
 
-:keyword:`print`
+:func:`print`
 
-  A :keyword:`print` statement with multiple arguments::
+  A :func:`print` call with multiple arguments::
 
-      print arg1, arg2, ...
+      print(arg1, arg2, ...)
 
   is supported. However, there are restrictions on the arguments.
   First, they should be of one of the following forms::
@@ -326,19 +340,15 @@ converter, possibly qualified with restrictions or usage notes.
       formatstring % arg
       formatstring % (arg1, arg2, ...)
 
-  where ``arg`` is a ``bool``, ``int``, ``intbv``, ``enum``, or a
-  ``Signal`` of these types.
+  where ``arg`` is a ``bool``, ``int``, a numeric type, ``intbv``,
+  ``enum``, or a ``Signal`` of these types.
 
   The ``formatstring`` contains ordinary characters and conversion
   specifiers as in Python. However, the only supported conversion specifiers
   are ``%s`` and ``%d``.
   Justification and width specification are thus not supported.
 
-  Printing without a newline::
-
-     print arg1 ,
-
-  is not supported.
+  Printing without a newline, ``print(arg1, end='')``, is not supported.
 
 
 :keyword:`raise`
@@ -370,8 +380,8 @@ converter.
    interpretation.
 
 :func:`len`
-   For :class:`Signal` and :class:`intbv` objects, function :func:`len` returns the
-   bit width.
+   For :class:`Signal` objects and the numeric types, function :func:`len`
+   returns the bit width.
 
 :func:`int`
    This function can be used to typecast an object explicitly to its integer
@@ -482,8 +492,8 @@ literals.
 
 In other cases, a single assignment should be used when an object is created.
 Subsequent value changes are then achieved by modification of an existing
-object.  This technique should be used for :class:`Signal` and :class:`intbv`
-objects.
+object.  This technique should be used for :class:`Signal` objects and
+for variables of the numeric types.
 
 
 .. _conv-meth-assign-signal:
@@ -499,25 +509,22 @@ the type and bit width of the corresponding Verilog or VHDL object.
 
 .. _conv-meth-assign-intbv:
 
-:class:`intbv` objects
-----------------------
+Numeric variables
+-----------------
 
-.. index:: single: intbv; conversion
+.. index:: single: uintba; variables
 
-Type :class:`intbv` is likely to be the workhorse for synthesizable
-modeling in MyHDL. An :class:`intbv` instance behaves like a (mutable)
-integer whose individual bits can be accessed and modified. Also, it
-is possible to constrain its set of values. In addition to error
-checking, this makes it possible to infer a bit width, which is
-required for implementation.
+The numeric types are the workhorse for synthesizable modeling in MyHDL.
+A ``uintba`` or ``sintba`` instance behaves like a (mutable) integer of
+a fixed width, whose individual bits can be accessed and modified.
 
-As noted before, it is not possible to modify value of an
-:class:`intbv` object using name assignment. In the following, we will
+As noted before, it is not possible to modify the value of a numeric
+object using name assignment. In the following, we will
 show how it can be done instead.  Consider::
 
-   a = intbv(0)[8:]
+   a = uintba(0, 8)
 
-This is an :class:`intbv` object with initial value ``0`` and bit
+This is a ``uintba`` object with initial value ``0`` and bit
 width 8. To change its value to ``5``, we can use slice assignment::
 
    a[8:] = 5
@@ -528,16 +535,19 @@ has the meaning to change "all" bits::
    a[:] = 5
 
 Often the new value will depend on the old one. For example, to
-increment an :class:`intbv` with the technique above::
+increment a ``uintba`` with the technique above::
 
    a[:] = a + 1
 
 Python also provides *augmented* assignment operators, which can be
 used to implement in-place operations. These are supported on
-:class:`intbv` objects and by the converter, so that the increment can
+the numeric types and by the converter, so that the increment can
 also be done as follows::
 
    a += 1
+
+The result wraps to the width of ``a``, in simulation and in the converted
+code alike.
 
 
 
@@ -717,8 +727,8 @@ the :keyword:`raise` statement
 :func:`delay()` objects
    Delay modeling is essential for test benches.
 
-the :keyword:`print` statement
-   :keyword:`print` statements can be used for simple debugging.
+the :func:`print` function
+   :func:`print` calls can be used for simple debugging.
 
 the :keyword:`assert` statement.
   Originally, :keyword:`assert` statements were only intended to insert debugging
