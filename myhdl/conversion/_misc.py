@@ -136,7 +136,13 @@ class _ConversionMixin:
         c = compile(expr, '<string>', 'eval')
         warnings.simplefilter('ignore', RuntimeWarning)
         try:
-            val = eval(c, self.tree.symdict, self.tree.vardict)
+            with warnings.catch_warnings():
+                # Evaluating the design's source is not a construction by
+                # the user: conversion emits no intbv/modbv deprecation.
+                warnings.filterwarnings(
+                    'ignore', message=r'\w+ is deprecated: use uintba',
+                    category=PendingDeprecationWarning)
+                val = eval(c, self.tree.symdict, self.tree.vardict)
         except Exception as _:
             self.raiseError(node, _error.NotSupported,
                             tb.format_exc() +
