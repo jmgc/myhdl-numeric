@@ -277,22 +277,44 @@ class TestCosimulation:
             buf += " "
         os.write(wt, buf.encode())
 
+
+class _RecordingSignal:
+    """Stands in for a Signal and records what _get assigns to next."""
+    _nrbits = 0
+    _min = None
+    _init = 0
+
+    def __init__(self):
+        self.assigned = []
+
+    @property
+    def next(self):
+        return self.assigned[-1]
+
+    @next.setter
+    def next(self, value):
+        self.assigned.append(value)
+
+
 def test_get_non_hex_value_assigns_plain_zero():
-    """A value that is not hexadecimal becomes the plain int 0, not an
-    intbv. Drives _get with a stub over a pipe, no simulator needed."""
+    """A value that is not hexadecimal is assigned as the plain int 0, not
+    an intbv. Drives _get with a stub over a pipe, no simulator needed."""
     rd, wr = os.pipe()
     try:
-        sig = Signal(5)
+        sig = _RecordingSignal()
         cosim = object.__new__(Cosimulation)
         cosim._rt = rd
         cosim._toSigDict = {'a': sig}
         cosim._getMode = 1
         os.write(wr, b"0 a qq ")
         cosim._get()
-        assert sig._next == 0 and type(sig._next) is int
+        assert len(sig.assigned) == 1
+        v = sig.assigned[0]
+        assert v == 0 and type(v) is int
     finally:
         os.close(rd)
         os.close(wr)
+
 
 
 if __name__ == "__main__":
