@@ -346,15 +346,8 @@ def my_register(clk, inp, outp):
 
 
 def test_listAsPort():
-    simulator = conversion.analyze.simulator
-    hdl = _simulators[simulator].hdl
     count = 3
     clk = Signal(False)
     inp = [Signal(intbv(0)[8:0]) for _ in range(count)]
     outp = [Signal(intbv(0)[8:0]) for _ in range(count)]
-    try:
-        conversion.analyze(my_register, clk, inp, outp)
-    except ConversionError as e:
-        assert (e.kind == _error.ListAsPort) and (hdl == "Verilog")
-    else:
-        assert hdl == "VHDL"
+    assert conversion.analyze(my_register, clk, inp, outp) == 0

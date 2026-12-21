@@ -4,6 +4,8 @@ from tempfile import mkdtemp
 from shutil import rmtree
 import os
 
+from myhdl.test.conftest import vhdl_only
+
 from myhdl import Signal, uintba, \
     instance, delay, conversion, always_seq, now, ResetSignal, \
     StopSimulation
@@ -58,6 +60,7 @@ def array_testbench():
     return clockGen, dut1, dut2
 
 
+@vhdl_only("toVHDL.directory and toVHDL.one_file are VHDL options")
 def test_array_input():
     tmp_dir = mkdtemp()
     conversion.toVHDL.directory = tmp_dir
@@ -69,6 +72,7 @@ def test_array_input():
     conversion.toVHDL.directory = None
     rmtree(tmp_dir)
 
+@vhdl_only("toVHDL.directory and toVHDL.one_file are VHDL options")
 def test_existing_dir():
     file_name = "existing"
     dir_name = file_name + "_dir"

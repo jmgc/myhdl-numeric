@@ -40,3 +40,9 @@ def bug(issue_no, hdl='all'):
     else:
         sims = [k for k, v in _simulators.items() if v.hdl.lower() == hdl.lower()]
     return xfail(verify.simulator in sims, reason='issue '+issue_no)
+
+
+def vhdl_only(reason):
+    """Skip a test of VHDL conversion when the simulator is a Verilog one."""
+    sims = [k for k, v in _simulators.items() if v.hdl.lower() == 'verilog']
+    return pytest.mark.skipif(verify.simulator in sims, reason=reason)

@@ -98,8 +98,22 @@ class _SliceSignal(_ShadowSignal):
             sig = sig._sig
         return sig, left, right
 
-    def _setName(self, hdl):
+    def _verilogBounds(self):
+        """The root signal and this slice's bounds in its Verilog vector,
+        which starts at 0 for the numeric types too."""
         root, left, right = self._root()
+        if isinstance(root._val, bitarray) and root._val.low:
+            low = root._val.low
+            left -= low
+            if right is not None:
+                right -= low
+        return root, left, right
+
+    def _setName(self, hdl):
+        if hdl == 'Verilog':
+            root, left, right = self._verilogBounds()
+        else:
+            root, left, right = self._root()
         if right is None:
             if hdl == 'Verilog':
                 self._name = "%s[%s]" % (root._name, left)
@@ -125,7 +139,7 @@ class _SliceSignal(_ShadowSignal):
         self._sig._markUsed()
 
     def toVerilog(self):
-        root, left, right = self._root()
+        root, left, right = self._verilogBounds()
         if right is None:
             return "assign %s = %s[%s];" % (self._name, root._name, left)
         else:
