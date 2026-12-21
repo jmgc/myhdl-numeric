@@ -26,6 +26,7 @@ hierarchy (bitarray as the base of intbv) does not change it.
 import pytest
 
 from myhdl import intbv, modbv, uintba, sintba, sfixba, concat, Signal
+from myhdl.numeric._bitarray import bitarray, _isNumeric, _isNumericType
 
 a = intbv(5)[8:]
 u = uintba(5, 8)
@@ -92,3 +93,44 @@ def test_signal_assignments():
     s2 = Signal(uintba(0, 8))
     s2.next = intbv(3)[8:]
     assert repr(s2._next) == 'uintba(0x3, high=8)'
+
+
+def test_intbv_is_bitarray():
+    assert isinstance(intbv(5)[8:], bitarray) and isinstance(modbv(0)[4:], bitarray)
+    assert not _isNumeric(intbv(5)[8:]) and _isNumeric(uintba(5, 8))
+
+
+def test_is_numeric_type():
+    assert not _isNumericType(intbv) and not _isNumericType(modbv)
+    assert _isNumericType(bitarray) and _isNumericType(uintba)
+    assert _isNumericType(sintba) and _isNumericType(sfixba)
+    assert not _isNumericType(int)
+
+
+def test_intbv_bounds_and_width():
+    assert intbv(5)[8:].high == 8 and intbv(5)[8:].low == 0
+    assert intbv(5).high == 0 and intbv(5).low == 0
+    assert intbv(-3, min=-8, max=8).is_signed is True
+    assert intbv(5)[8:].is_signed is False
+
+
+def test_intbv_defines_every_bitarray_dunder():
+    missing = [n for n in vars(bitarray) if n.startswith('__') and n.endswith('__')
+               and n not in ('__dict__', '__weakref__', '__module__', '__doc__')
+               and n not in vars(intbv)]
+    # Python 2 names that Python 3 never calls
+    assert missing == [] or set(missing) <= {'__div__', '__rdiv__', '__idiv__'}
+
+
+def test_intbv_as_high_argument_is_an_int():
+    # bitarray(value, high) reads high.high/high.low from a bit vector;
+    # an intbv there is still used as int(high).
+    assert repr(bitarray(5, intbv(5)[8:])) == "bitarray('101', high=5, low=2)"
+
+
+def test_numeric_from_intbv_signal_raises():
+    # a Signal delegates attribute lookup to its intbv value; the numeric
+    # constructors still refuse it
+    for cls in (bitarray, uintba, sintba):
+        with pytest.raises(TypeError):
+            cls(Signal(intbv(5)[8:]))

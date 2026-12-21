@@ -22,10 +22,33 @@
 
 
 from myhdl._bin import bin
+from myhdl.numeric._bitarray import bitarray
 import builtins
 
-class intbv:
+class intbv(bitarray):
 
+    # intbv keeps its own semantics; _isNumeric excludes it.
+    _intbv_compat = True
+
+    # A plain class attribute over bitarray's read-only property, so that
+    # the assignment in __init__ works.
+    _nrbits = 0
+
+    # bitarray's high and low read these.
+    _low = 0
+
+    @property
+    def _high(self):
+        return self._nrbits
+
+    @property
+    def is_signed(self):
+        return self._min is not None and self._min < 0
+
+    # bitarray's __format__ would accept format specs; intbv never did.
+    __format__ = object.__format__
+
+    # Does not call bitarray.__init__.
     def __init__(self, val=0, min=None, max=None, _nrbits=0):
         if _nrbits:
             self._min = 0

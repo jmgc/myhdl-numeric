@@ -19,8 +19,6 @@
 
 """ Module with the bitarray class """
 
-from myhdl._intbv import intbv
-
 from copy import copy
 import warnings
 
@@ -54,7 +52,11 @@ class bitarray:
             elif high - low != 1:
                 raise TypeError("Initialisation with a bool must have a size of 1")
 
-        if isinstance(value, int):
+        # intbv and modbv; looked up on the type, so that a Signal (which
+        # delegates attribute lookup to its value) is not taken for one
+        if getattr(type(value), '_intbv_compat', False):
+            self._from_int(int(value), len(value), 0)
+        elif isinstance(value, int):
             if value == 0:
                 self._zero(value, high, low)
             else:
@@ -64,8 +66,6 @@ class bitarray:
                 self._from_string(value, high, low)
             else:
                 self._zero(value, high, low)
-        elif isinstance(value, intbv):
-            self._from_int(int(value), len(value), 0)
         elif _isNumeric(value):
             if value._val == 0:
                 self._zero(value, high, low)
@@ -239,7 +239,9 @@ class bitarray:
             self._low = int(low)
             self._high = length + self._low
         elif (low is None):
-            if hasattr(high, 'high') and hasattr(high, 'low'):
+            # an intbv has high and low too, but is taken as int(high)
+            if hasattr(high, 'high') and hasattr(high, 'low') and \
+                    not getattr(type(high), '_intbv_compat', False):
                 self._high = high.high
                 self._low = high.low
             else:
