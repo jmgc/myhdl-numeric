@@ -197,9 +197,13 @@ git commit -m "intbv deprecation: simulation and conversion stay silent"
 
 ---
 
-### Task 3: Migration docs
+### Task 3: Manual and docs on numeric types
+
+Extended by the user on 2026-12-21: "update the documentation to use numeric types, including the manual". Every manual chapter that teaches intbv/modbv is rewritten to teach `uintba`/`sintba` (and `bitarray` raw bits where concat/slices appear); intbv stays documented only in a "Legacy intbv and modbv" section of hwtypes.rst carrying the migration table below. Every rewritten snippet must run: snippets in `.. doctest::`/`>>>` form are checked by Step 3b.
 
 **Files:**
+- Modify: every `doc/source/manual/*.rst` that mentions intbv or modbv (conversion, conversion_examples, cosimulation, highlevel, hwtypes, reference, rtl, structure, unittest)
+- Modify: `README.md` (numeric types are the default, intbv deprecated)
 - Modify: `CHANGES.txt` (add to the "Unreleased" section)
 - Modify: `doc/source/manual/hwtypes.rst` (a `.. deprecated::` note at the top of the intbv section, plus a migration subsection)
 - Modify: `doc/source/manual/reference.rst` (a `.. deprecated::` line under the `intbv` and `modbv` entries)
@@ -234,9 +238,50 @@ Expected: no output. Pre-existing warnings in other files are not this task's.
 Run: `python -W error::PendingDeprecationWarning -c "import myhdl"`
 Expected: exit 0. The import itself constructs no intbv.
 
+- [ ] **Step 3b: Check the rewritten snippets.** Extract every `>>>` block of the touched rst files and run it.
+
+Run: `python -m doctest -o NORMALIZE_WHITESPACE -o ELLIPSIS doc/source/manual/hwtypes.rst` (and each touched file with `>>>` examples)
+Expected: no failures in the rewritten examples (pre-existing failures in untouched examples are listed in the ledger).
+
+Run: `grep -c "intbv\|modbv" doc/source/manual/*.rst`
+Expected: nonzero only in hwtypes.rst (legacy section) and reference.rst (the deprecated intbv/modbv entries).
+
 - [ ] **Step 4: Commit**
 
 ```bash
-git add CHANGES.txt doc/source/manual/hwtypes.rst doc/source/manual/reference.rst myhdl/__init__.py
+git add README.md doc/source/manual/*.rst CHANGES.txt myhdl/__init__.py
 git commit -m "docs: intbv/modbv deprecation and migration to uintba/sintba"
 ```
+
+---
+
+### Task 4: sfixba examples
+
+Added by the user on 2026-12-21: "Add examples also for sfixba".
+
+**Files:**
+- Modify: `doc/source/manual/hwtypes.rst` (a "Fixed-point: sfixba" section: construction with integer and fraction bits, arithmetic growth, `resize` with rounding/overflow modes, slicing, format specs)
+- Modify: `doc/source/manual/conversion_examples.rst` (a converted sfixba design)
+- Create: `example/manual/fixedpoint.py` (a fixed-point FIR/multiply-accumulate block using `sfixba` signals)
+- Test: `example/manual/test_fixedpoint.py` (simulation against a float reference within one LSB; VHDL and Verilog conversion succeed)
+
+- [ ] **Step 1: Write `test_fixedpoint.py`** asserting the block's outputs equal `round(reference * 2**frac) / 2**frac` per sample, and that `inst.convert(hdl='VHDL')` and `inst.convert(hdl='Verilog')` succeed in `tmp_path`. Run it: FAIL (module missing).
+- [ ] **Step 2: Write `fixedpoint.py`**; run the test: PASS. Run it through `--sim ghdl` and `--sim iverilog` co-verification with `myhdl.conversion.verify` if the simulators are present; record the outcome in the ledger.
+- [ ] **Step 3: Write the manual sections**; every `>>>` example runs (doctest as in Task 3 Step 3b); `make -C doc html` gives no new warning for these files.
+- [ ] **Step 4: Commit** `docs, example: sfixba fixed-point examples`.
+
+---
+
+### Task 5: Version 1.0 release preparation
+
+Added by the user on 2026-12-21: "Prepare everything for the version 1.0 delivery".
+
+**Files:**
+- Modify: `myhdl/_version.py` (`__version__ = "1.0.0"`), `myhdl/__init__.py` (import `__version__` from `._version` instead of its own "0.11.45"), `myhdl/numeric/__init__.py` (drop its stale `__version__ = "0.1.dev0"`)
+- Modify: `setup.py` (commit the user's Python 3.12/3.13 classifiers; packages list complete; python_requires matches the RuntimeError guard)
+- Modify: `CHANGES.txt` ("Unreleased" becomes "1.0.0 (2026-12-21)"), `doc/source/whatsnew/` (a 1.0 page linked from the doc index), `README.md`
+
+- [ ] **Step 1: Test** `test_version_consistent` in `myhdl/test/core/test_version.py`: `myhdl.__version__ == "1.0.0"` and equals the string in `myhdl/_version.py`. Run: FAIL.
+- [ ] **Step 2: Make the version edits**; run: PASS.
+- [ ] **Step 3: Release checks.** `python -m build` (or `python setup.py sdist bdist_wheel`) builds; installing the wheel in a scratch venv and `python -c "import myhdl, myhdl.numeric; print(myhdl.__version__)"` prints `1.0.0`; `make -C doc html` succeeds; the full core + numeric + conversion suites match their known baselines.
+- [ ] **Step 4: Commit** `release: 1.0.0`. Tagging and publishing are NOT done: they are outward-facing and wait for the user.
