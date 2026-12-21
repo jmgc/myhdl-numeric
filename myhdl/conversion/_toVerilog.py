@@ -1442,7 +1442,8 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                     self.write('$write(')
                     self.visit(a)
                     self.write(');')
-                elif (s.conv is str) and isinstance(obj, bool):
+                elif (s.conv is str) and (isinstance(obj, bool) or
+                                          (isinstance(obj, _Signal) and obj._type is bool)):
                     self.write('if (')
                     self.visit(a)
                     self.write(')')
