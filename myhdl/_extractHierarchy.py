@@ -386,6 +386,10 @@ class _HierExtr:
             #    self.hierarchy.append(inst)
             else:
                 raise ExtractHierarchyError(f"Unexpected object type ({type(return_obj)}) in block")
+        # the block's memories were registered at elaboration, before
+        # __init__ cleared the map: register them again
+        for m in block.memdict.values():
+            _memInfoMap[id(m.mem)] = m
         self.hierarchy.append(block)
         self.level -= 1
 
