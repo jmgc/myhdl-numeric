@@ -28,5 +28,12 @@ graft doc/build/html
 #include doc/paper-a4/MyHDL.pdf
 #include doc/paper-letter/MyHDL.pdf
 prune myhdl/experiments
-exclude myhdl/test/conversion/*/*.v
-exclude myhdl/test/conversion/*/*.vhd
+# HDL that conversion runs write next to the tests or at the top level;
+# the package itself holds no .v or .vhd source
+recursive-exclude myhdl *.v *.vhd
+exclude *.v *.vhd
+prune myhdl/test/hierarchy_level_1_dir
+# working folders that are not part of the release
+prune .superpowers
+prune docs
+prune build
