@@ -929,6 +929,8 @@ The VHDL output looks as follows:
 
     package pck_framer_ctrl is
 
+    attribute enum_encoding: string;
+
     type t_enum_t_state is (
             SEARCH,
             CONFIRM,
@@ -1652,10 +1654,10 @@ simulation. The coefficients are folded into the multiplications:
     always @(posedge clk) begin: FIR_LOGIC
         reg signed [30-1:0] acc;
         if (reset == 1) begin
-            x1 <= 12'h0;
             y <= 13'h0;
-            x3 <= 12'h0;
             x2 <= 12'h0;
+            x1 <= 12'h0;
+            x3 <= 12'h0;
         end
         else begin
             x1 <= x;
