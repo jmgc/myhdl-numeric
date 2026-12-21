@@ -1097,10 +1097,10 @@ class vhd_signal:
 
     def _read_concat(self):
         sig = self.signal
-        if sig._is_bitarray:
-            ini = uintba(sig._initval, sig._nrbits)
-        else:
-            ini = intbv(sig._initval)[sig._nrbits:]
+        ini = bitarray(sig._initval, sig._nrbits, 0)
+        # a ConcatSignal holds raw bits (std_logic_vector): numeric
+        # sources and constants are cast to it
+        raw = type(self.vhd_type) is vhd_vector
         hi = sig._nrbits
         for a in sig._args:
             if isinstance(a, bool):
@@ -1130,10 +1130,19 @@ class vhd_signal:
                 if named:
                     target_slice = vhd_slice(hi, lo)
                     source = a._name
+                    if raw:
+                        src_vhd = inferVhdlObj(a)
+                        if isinstance(src_vhd, (vhd_unsigned, vhd_signed)):
+                            source = "std_logic_vector(%s)" % source
+                        elif isinstance(src_vhd, vhd_sfixed):
+                            source = "to_slv(%s)" % source
                     source_slice = None
                 else:
                     target_slice = vhd_slice(hi, lo)
-                    source = vhd_unsigned(w).literal(ini[hi:lo])
+                    if raw:
+                        source = vhd_vector(w).literal(ini[hi:lo])
+                    else:
+                        source = vhd_unsigned(w).literal(ini[hi:lo])
                     source_slice = None
             hi = lo
             self.signal_conversion.append(vhd_assign(target,

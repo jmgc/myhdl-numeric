@@ -18,7 +18,7 @@ def sh_bench():
             a.next = i + 5
             b.next = i
             yield delay(10)
-            print(int(s), int(hi_lo))
+            print(int(s.unsigned()), int(hi_lo.unsigned()))
         raise StopSimulation
 
     return check

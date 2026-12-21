@@ -149,7 +149,7 @@ class KakaFonieConcat(KakaFonie):
 
         @always_comb
         def makenoise():
-            if waves != 0:
+            if waves.unsigned() != 0:
                 self.Noise.next = 1
             else:
                 self.Noise.next = 0

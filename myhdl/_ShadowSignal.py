@@ -31,7 +31,6 @@ from ._intbv import intbv
 from ._simulator import _simulator
 from ._bin import bin
 from .numeric._bitarray import bitarray, _isNumeric
-from .numeric._uintba import uintba
 from ._Waiter import _SignalWaiter, _SignalTupleWaiter
 
 # shadow signals
@@ -155,7 +154,7 @@ class _SliceSignal(_ShadowSignal):
 
 class ConcatSignal(_ShadowSignal):
 
-    __slots__ = ('_args', '_sigargs', '_initval', '_is_bitarray')
+    __slots__ = ('_args', '_sigargs', '_initval')
 
     def __init__(self, *args):
         assert len(args) >= 2
@@ -164,18 +163,15 @@ class ConcatSignal(_ShadowSignal):
 
         nrbits = 0
         val = 0
-        is_bitarray = False
         for a in args:
-            if isinstance(a, (intbv, bitarray)):
+            if isinstance(a, bitarray):  # any bit vector
                 w = a._nrbits
                 v = a._val
-                is_bitarray = True
             elif isinstance(a, _Signal):
                 sigargs.append(a)
                 w = a._nrbits
-                if isinstance(a._val, (intbv, bitarray)):
+                if isinstance(a._val, bitarray):  # any bit vector
                     v = a._val._val
-                    is_bitarray = True
                 else:
                     v = a._val
             elif isinstance(a, bool):
@@ -190,11 +186,8 @@ class ConcatSignal(_ShadowSignal):
             nrbits += w
             val = val << w | v & (1 << w)-1
         self._initval = val
-        self._is_bitarray = is_bitarray
-        if is_bitarray:
-            ini = uintba(val, nrbits)
-        else:
-            ini = intbv(val)[nrbits:]
+        # the value is raw bits, whatever the sources are
+        ini = bitarray(val, nrbits, 0)
         _ShadowSignal.__init__(self, ini)
         gen = self.genfunc()
         self._waiter = _SignalTupleWaiter(gen)
@@ -204,10 +197,7 @@ class ConcatSignal(_ShadowSignal):
         args = self._args
         sigargs = self._sigargs
         nrbits = self._nrbits
-        if self._is_bitarray:
-            newval = uintba(self._initval, nrbits)
-        else:
-            newval = intbv(self._initval)[nrbits:]
+        newval = bitarray(self._initval, nrbits, 0)
         while 1:
             hi = nrbits
             for a in args:
@@ -219,7 +209,7 @@ class ConcatSignal(_ShadowSignal):
                 # note: 'a in sigargs' is equivalence check, not identity
                 if isinstance(a, _Signal):
                     if isinstance(a._val, intbv):
-                        newval[hi:lo] = a[w:]
+                        newval[hi:lo] = int(a[w:])
                     else:
                         newval[hi:lo] = a
                 hi = lo
@@ -255,10 +245,7 @@ class ConcatSignal(_ShadowSignal):
 
     def toVHDL(self):
         lines = []
-        if self._is_bitarray:
-            ini = uintba(self._initval, self._nrbits)
-        else:
-            ini = intbv(self._initval)[self._nrbits:]
+        ini = bitarray(self._initval, self._nrbits, 0)
         hi = self._nrbits
         for a in self._args:
             if isinstance(a, bool):
@@ -291,7 +278,7 @@ class ConcatSignal(_ShadowSignal):
 
     def toVerilog(self):
         lines = []
-        ini = intbv(self._initval)[self._nrbits:]
+        ini = bitarray(self._initval, self._nrbits, 0)
         hi = self._nrbits
         for a in self._args:
             if isinstance(a, bool):

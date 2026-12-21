@@ -49,10 +49,10 @@ def bench_ConcatSignal():
                         c.next = k
                         d.next = m
                         yield delay(10)
-                        assert s[13:8] == a
+                        assert int(s[13:8]) == a
                         assert s[7] == b
-                        assert s[7:4] == c
-                        assert s[4:] == d
+                        assert int(s[7:4]) == c
+                        assert int(s[4:]) == d
 
     return check
 
@@ -90,16 +90,16 @@ def bench_ConcatSignalWithConsts():
                             d.next = m
                             e.next = n
                             yield delay(10)
-                            assert s[29:27] == int(c1, 2)
-                            assert s[27:22] == a
+                            assert int(s[29:27]) == int(c1, 2)
+                            assert int(s[27:22]) == a
                             assert s[21] == int(c2, 2)
                             assert s[20] == b
-                            assert s[20:17] == c3
-                            assert s[17:14] == c
+                            assert int(s[20:17]) == c3
+                            assert int(s[17:14]) == c
                             assert s[13] == c4
-                            assert s[13:9] == d
-                            assert s[9:1] == c5
-                            assert s[1:] == e
+                            assert int(s[13:9]) == d
+                            assert int(s[9:1]) == c5
+                            assert int(s[1:]) == e
 
     return check
 
@@ -132,10 +132,10 @@ def bench_ConcatSignalWithNegs():
                         d.next = m
                         yield delay(10)
 
-                        assert s[13:8] == a[len(a):]
+                        assert int(s[13:8]) == a[len(a):]
                         assert s[7] == b
-                        assert s[7:4] == c[len(c):]
-                        assert s[4:] == d[len(d):]
+                        assert int(s[7:4]) == c[len(c):]
+                        assert int(s[4:]) == d[len(d):]
 
     return check
 
@@ -172,3 +172,29 @@ def bench_TristateSignal():
 
 def test_TristateSignal():
     Simulation(bench_TristateSignal()).run()
+
+
+def test_concat_signal_of_bools_is_bitarray():
+    from myhdl.numeric._bitarray import bitarray
+    a, b = Signal(True), Signal(False)
+    c = ConcatSignal(a, b, '1')
+    assert c._type is bitarray
+    assert repr(c.val) == "bitarray('101', high=3, low=0)"
+
+
+def test_concat_signal_of_intbv_and_bool_follows_sources():
+    from myhdl.numeric._bitarray import bitarray
+    a = Signal(intbv(0)[4:])
+    b = Signal(False)
+    c = ConcatSignal(a, b)
+    assert c._type is bitarray
+
+    @instance
+    def check():
+        a.next = 0xA
+        b.next = True
+        yield delay(1)
+        assert type(c.val) is bitarray
+        assert repr(c.val) == "bitarray('10101', high=5, low=0)"
+
+    Simulation(check).run()

@@ -55,7 +55,7 @@ def bench_ConcatSignal():
                         c.next = k
                         d.next = m
                         yield delay(10)
-                        print(int(s))
+                        print(int(s.unsigned()))
 
     return check
 
@@ -97,7 +97,7 @@ def bench_ConcatSignalWithConsts():
                             d.next = m
                             e.next = n
                             yield delay(10)
-                            print(int(s))
+                            print(int(s.unsigned()))
 
     return check
 
