@@ -1,0 +1,86 @@
+"""intbv and modbv warn on construction (PendingDeprecationWarning), and the
+library's own intbv creation never warns."""
+import warnings
+from copy import copy, deepcopy
+
+import pytest
+
+from myhdl import intbv, modbv
+
+
+def _deprecations(rec):
+    return [w for w in rec if issubclass(w.category, PendingDeprecationWarning)]
+
+
+def test_intbv_warns():
+    with pytest.warns(PendingDeprecationWarning,
+                      match=r"^intbv is deprecated: use uintba \(unsigned\) "
+                            r"or sintba \(signed\)$"):
+        intbv(0, min=-8, max=8)
+
+
+def test_modbv_warns():
+    with pytest.warns(PendingDeprecationWarning,
+                      match=r"^modbv is deprecated: use uintba or sintba, "
+                            r"which wrap$"):
+        modbv(0)[8:]
+
+
+def test_subclass_warns_with_its_name():
+    class mybv(intbv):
+        pass
+    with pytest.warns(PendingDeprecationWarning, match=r"^mybv is deprecated"):
+        mybv(3)
+
+
+def test_warning_points_at_caller():
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter('always')
+        intbv(1)
+    assert _deprecations(rec)[0].filename == __file__
+
+
+def test_slice_idiom_warns_once():
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter('always')
+        intbv(0)[8:]
+    assert len(_deprecations(rec)) == 1
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter('always')
+        modbv(0)[8:]
+    assert len(_deprecations(rec)) == 1
+
+
+def test_internal_ops_do_not_warn():
+    a = intbv(5)[8:]
+    b = intbv(3, min=-8, max=8)
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter('always')
+        a[4:], a[3], a + 1, 1 + a, a - 1, a * 2, a // 2, a % 3
+        a & 1, 1 | a, a ^ 1, a << 1, a >> 1, ~a, -b, abs(b)
+        copy(a), deepcopy(a)
+        a += 1
+        a[2:0] = 1
+        intbv._internal(7)
+    assert _deprecations(rec) == []
+
+
+def test_modbv_ops_do_not_warn():
+    m = modbv(250)[8:]
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter('always')
+        m += 10
+        m -= 3
+        m <<= 1
+        n = m[4:]
+        deepcopy(m)
+    assert _deprecations(rec) == []
+    assert int(m) == 2 and type(m) is modbv and m.max == 256
+    assert type(n) is modbv and int(n) == 2
+
+
+def test_internal_preserves_state():
+    x = intbv._internal(5, min=0, max=16)
+    assert type(x) is intbv and int(x) == 5
+    assert x.min == 0 and x.max == 16 and len(x) == 4
+    assert type(modbv._internal(0, _nrbits=8)) is modbv

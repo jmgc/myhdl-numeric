@@ -24,6 +24,7 @@
 from myhdl._bin import bin
 from myhdl.numeric._bitarray import bitarray, _isNumeric, _refuseNumberCompare
 import builtins
+import warnings
 
 class intbv(bitarray):
 
@@ -50,6 +51,19 @@ class intbv(bitarray):
 
     # Does not call bitarray.__init__.
     def __init__(self, val=0, min=None, max=None, _nrbits=0):
+        warnings.warn(_deprecationMessage(type(self)),
+                      PendingDeprecationWarning, stacklevel=2)
+        self._setup(val, min, max, _nrbits)
+
+    @classmethod
+    def _internal(cls, val=0, min=None, max=None, _nrbits=0):
+        """Build an instance without the deprecation warning: the library's
+        own intbv creation (slices, operators, copies) uses this."""
+        obj = cls.__new__(cls)
+        obj._setup(val, min, max, _nrbits)
+        return obj
+
+    def _setup(self, val, min, max, _nrbits):
         if _isNumeric(val):
             # imported here: the numeric modules import intbv
             from myhdl.numeric._sintba import sintba
@@ -129,14 +143,14 @@ class intbv(bitarray):
 
     # copy methods
     def __copy__(self):
-        c = type(self)(self._val)
+        c = type(self)._internal(self._val)
         c._min = self._min
         c._max = self._max
         c._nrbits = self._nrbits
         return c
 
     def __deepcopy__(self, visit):
-        c = type(self)(self._val)
+        c = type(self)._internal(self._val)
         c._min = self._min
         c._max = self._max
         c._nrbits = self._nrbits
@@ -170,12 +184,12 @@ class intbv(bitarray):
                 raise ValueError("intbv[i:j] requires j >= 0\n"
                                  "            j == %s" % j)
             if i is None:  # default
-                return intbv(self._val >> j)
+                return intbv._internal(self._val >> j)
             i = int(i)
             if i <= j:
                 raise ValueError("intbv[i:j] requires i > j\n"
                                  "            i, j == %s, %s" % (i, j))
-            res = intbv((self._val & (1 << i)-1) >> j, _nrbits=i-j)
+            res = intbv._internal((self._val & (1 << i)-1) >> j, _nrbits=i-j)
             return res
         else:
             i = int(key)
@@ -292,48 +306,48 @@ class intbv(bitarray):
 
     def __lshift__(self, other):
         if isinstance(other, intbv):
-            return intbv(self._val << other._val)
+            return intbv._internal(self._val << other._val)
         else:
-            return intbv(self._val << other)
+            return intbv._internal(self._val << other)
 
     def __rlshift__(self, other):
         return other << self._val
 
     def __rshift__(self, other):
         if isinstance(other, intbv):
-            return intbv(self._val >> other._val)
+            return intbv._internal(self._val >> other._val)
         else:
-            return intbv(self._val >> other)
+            return intbv._internal(self._val >> other)
 
     def __rrshift__(self, other):
         return other >> self._val
 
     def __and__(self, other):
         if isinstance(other, intbv):
-            return intbv(self._val & other._val)
+            return intbv._internal(self._val & other._val)
         else:
-            return intbv(self._val & other)
+            return intbv._internal(self._val & other)
 
     def __rand__(self, other):
-        return intbv(other & self._val)
+        return intbv._internal(other & self._val)
 
     def __or__(self, other):
         if isinstance(other, intbv):
-            return intbv(self._val | other._val)
+            return intbv._internal(self._val | other._val)
         else:
-            return intbv(self._val | other)
+            return intbv._internal(self._val | other)
 
     def __ror__(self, other):
-        return intbv(other | self._val)
+        return intbv._internal(other | self._val)
 
     def __xor__(self, other):
         if isinstance(other, intbv):
-            return intbv(self._val ^ other._val)
+            return intbv._internal(self._val ^ other._val)
         else:
-            return intbv(self._val ^ other)
+            return intbv._internal(self._val ^ other)
 
     def __rxor__(self, other):
-        return intbv(other ^ self._val)
+        return intbv._internal(other ^ self._val)
 
     def __iadd__(self, other):
         if isinstance(other, intbv):
@@ -442,9 +456,9 @@ class intbv(bitarray):
 
     def __invert__(self):
         if self._nrbits and self._min >= 0:
-            return intbv(~self._val & (1 << self._nrbits)-1)
+            return intbv._internal(~self._val & (1 << self._nrbits)-1)
         else:
-            return intbv(~self._val)
+            return intbv._internal(~self._val)
 
     def __int__(self):
         return int(self._val)
@@ -604,3 +618,12 @@ class intbv(bitarray):
             retVal = self._val
 
         return retVal
+
+
+def _deprecationMessage(cls):
+    # imported here: _modbv imports this module
+    from myhdl._modbv import modbv
+    if issubclass(cls, modbv):
+        return "modbv is deprecated: use uintba or sintba, which wrap"
+    return ("%s is deprecated: use uintba (unsigned) or sintba (signed)"
+            % cls.__name__)

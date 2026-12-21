@@ -20,6 +20,13 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
+    # The test suites keep intbv and modbv as legacy-compatibility coverage.
+    config.addinivalue_line(
+        "filterwarnings",
+        "ignore:intbv is deprecated:PendingDeprecationWarning")
+    config.addinivalue_line(
+        "filterwarnings",
+        "ignore:modbv is deprecated:PendingDeprecationWarning")
     sim = config.getoption('sim')
     if sim is not None:
         verify.simulator = analyze.simulator = sim
