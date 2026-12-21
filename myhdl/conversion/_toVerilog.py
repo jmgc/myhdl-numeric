@@ -58,7 +58,7 @@ from ..conversion._verilogNumeric import (NumericFunctions, Dynamic,
                                           DynamicBranch, is_numeric,
                                           proto_of, raw_literal, raw_value,
                                           magnitude, format_layouts)
-from ..numeric._bitarray import bitarray
+from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
 from ..numeric._sfixba import sfixba, fixmath
 from ..numeric._uintba import uintba
 from ..numeric._conversion import numeric_functions_dict
@@ -447,7 +447,7 @@ def _writeSigDecls(f, intf, siglist, memlist, romlist):
                           category=ToVerilogWarning
                           )
             constwires.append(s)
-            if not issubclass(s._type, bitarray):
+            if not _isNumericType(s._type):
                 p = ''
             print("wire %s%s%s;" % (p, r, s._name), file=f)
     # print(file=f)
@@ -534,7 +534,7 @@ def _writeSigDecls(f, intf, siglist, memlist, romlist):
 
     print(file=f)
     for s in constwires:
-        if issubclass(s._type, bitarray):
+        if _isNumericType(s._type):
             print("assign %s = %s;" % (s._name, _intRepr(s.val)), file=f)
             continue
         if s._type in (bool, intbv):
@@ -573,8 +573,8 @@ def _writeSigDecls(f, intf, siglist, memlist, romlist):
                 for i, v in enumerate(r.mem):
                     print(f"    {r.name}[{i:d}] = {_intRepr(v)};", file=f)
                 print(f"end", file=f)
-            elif isinstance(r.elObj, bitarray) and \
-                    all(isinstance(v, bitarray) and type(v) is tipe and
+            elif _isNumeric(r.elObj) and \
+                    all(_isNumeric(v) and type(v) is tipe and
                         (v.high, v.low) == (r.elObj.high, r.elObj.low)
                         for v in r.mem):
                 p = _getSignString(r.elObj)
@@ -654,7 +654,7 @@ def _getRangeString(s):
 
 
 def _getSignString(s):
-    if isinstance(s, bitarray):
+    if _isNumeric(s):
         return "signed " if s.is_signed else ''
     if s._min is not None and s._min < 0:
         return "signed "
@@ -668,7 +668,7 @@ def _intRepr(n, radix=''):
     # XXX signed indication 's' ???
     if isinstance(n, EnumItemType):
         return n._toVerilog()
-    elif isinstance(n, bitarray):
+    elif _isNumeric(n):
         width = len(n)
         return "%d'h%x" % (width, n._val & ((1 << width) - 1))
     else:
@@ -721,7 +721,7 @@ def _romNumeric(rom):
     """The element of a tuple of numeric constants of one format, or
     None."""
     first = rom[0]
-    if isinstance(first, bitarray) and \
+    if _isNumeric(first) and \
             all(type(v) is type(first) and
                 (v.high, v.low) == (first.high, first.low) for v in rom):
         return first
@@ -932,7 +932,7 @@ class _NumericVisitorMixin:
             nonlocals = getattr(tree, 'nonlocaldict', {})
             tree.numconstants = dict(
                 (n, obj) for n, obj in nonlocals.items()
-                if isinstance(obj, bitarray) and n not in stored)
+                if _isNumeric(obj) and n not in stored)
         return tree.numconstants
 
     def numStatic(self, node):
@@ -955,7 +955,7 @@ class _NumericVisitorMixin:
                     n not in self.tree.symdict:
                 return False, None
             obj = self.tree.symdict[n]
-            if isinstance(obj, (bool, int, float, bitarray, fixmath)):
+            if isinstance(obj, (bool, int, float, fixmath)) or _isNumeric(obj):
                 return True, obj
             return False, None
         if isinstance(node, ast.Attribute) and node.attr in _num_attrs and \
@@ -983,7 +983,7 @@ class _NumericVisitorMixin:
         if static:
             return value
         obj = getattr(node, 'obj', None)
-        if isinstance(obj, (_Signal, bitarray, fixmath)):
+        if isinstance(obj, (_Signal, fixmath)) or _isNumeric(obj):
             return obj
         return self.numOperand(node)
 
@@ -1017,7 +1017,7 @@ class _NumericVisitorMixin:
         return self.capture(node)
 
     def numLiteral(self, value):
-        if isinstance(value, bitarray):
+        if _isNumeric(value):
             return raw_literal(value)
         if isinstance(value, bool):
             return nameconstant_map[value]
@@ -1109,7 +1109,7 @@ class _NumericVisitorMixin:
         """Numeric calls: constructors, methods and some builtins.
         Returns False for other calls."""
         args = node.args
-        if inspect.isclass(f) and issubclass(f, bitarray):
+        if inspect.isclass(f) and _isNumericType(f):
             if not args:
                 self.write(self.numLiteral(node.obj))
                 return True
@@ -1176,7 +1176,7 @@ class _NumericVisitorMixin:
 
         def augmented(value, other):
             result = func(value, other)
-            if not isinstance(result, bitarray) or \
+            if not _isNumeric(result) or \
                     not _num_same_format(result, fmt):
                 result = type(fmt)(result, fmt)
             return result
@@ -1212,7 +1212,7 @@ class _NumericVisitorMixin:
         static, val = self.numStatic(value)
         if not isinstance(target.slice, ast.Slice):
             if static:
-                if isinstance(val, bitarray):
+                if _isNumeric(val):
                     val = bool(val)
                 return nameconstant_map[bool(val)]
             if self.isNumeric(value):
@@ -1227,7 +1227,7 @@ class _NumericVisitorMixin:
             if width is None:
                 return self.numLiteral(val) if not isinstance(val, bool) \
                     else nameconstant_map[val]
-            data = val if isinstance(val, bitarray) else \
+            data = val if _isNumeric(val) else \
                 bitarray(val, width, 0)
             return "%d'h%x" % (width, data._val & ((1 << width) - 1))
         if self.isNumeric(value):
@@ -1391,7 +1391,7 @@ class _NumericVisitorMixin:
     def numPrintValue(self, node, conv=str, spec=''):
         """$write statements for a value printed with a format spec."""
         static, value = self.numStatic(node)
-        if static and not isinstance(value, bitarray):
+        if static and not _isNumeric(value):
             if conv is int:
                 value = int(value)
             self.write('$write("%s");' %
@@ -1673,7 +1673,7 @@ class _ConvertVisitor(_NumericVisitorMixin, ast.NodeVisitor, _ConversionMixin):
             if isinstance(obj, (intbv, _Signal)):
                 if obj._min is not None and obj._min < 0:
                     s = "signed "
-            elif isinstance(obj, bitarray) and obj.is_signed:
+            elif _isNumeric(obj) and obj.is_signed:
                 s = "signed "
             self.write("%s%s[%s-1:0] %s" % (dir, s, obj._nrbits, name))
         else:
@@ -2392,10 +2392,10 @@ class _ConvertVisitor(_NumericVisitorMixin, ast.NodeVisitor, _ConversionMixin):
                 s = self.IntRepr(obj)
             elif isinstance(obj, tuple):  # Python3.9+ ast.Index replacement serves a tuple
                 s = n
-            elif isinstance(obj, bitarray):
+            elif _isNumeric(obj):
                 s = raw_literal(obj)
             elif isinstance(obj, _Signal) and obj._name is None and \
-                    isinstance(obj._val, bitarray):
+                    _isNumeric(obj._val):
                 s = raw_literal(obj._val)
             elif isinstance(obj, _Signal):
                 addSignBit = isMixedExpr

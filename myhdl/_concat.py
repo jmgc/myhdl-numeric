@@ -24,7 +24,7 @@
 
 from ._intbv import intbv
 from ._Signal import _Signal
-from .numeric._bitarray import bitarray
+from .numeric._bitarray import bitarray, _isNumeric
 
 
 def concat(base, *args):
@@ -77,7 +77,7 @@ def concat(base, *args):
         val = val << w | v & (1 << w)-1
 
     if basewidth:
-        if isinstance(base, bitarray):
+        if _isNumeric(base):
             return type(base)(val, basewidth + width, 0)
         else:
             return intbv(val, _nrbits=basewidth + width)

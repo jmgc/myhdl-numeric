@@ -31,7 +31,7 @@ from copy import copy, deepcopy
 from ._simulator import _simulator as sim
 from ._intbv import intbv
 from ._bin import bin
-from .numeric._bitarray import bitarray
+from .numeric._bitarray import bitarray, _isNumeric
 
 # from myhdl._enum import EnumItemType
 
@@ -157,7 +157,7 @@ class _Signal:
                 self._printVcd = self._printVcdVec
             else:
                 self._printVcd = self._printVcdHex
-        elif isinstance(val, bitarray):
+        elif _isNumeric(val):
             self._type = type(val)
             try:
                 self._min = val.min

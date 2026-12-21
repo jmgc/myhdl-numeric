@@ -30,7 +30,7 @@ from tokenize import generate_tokens, untokenize, INDENT
 from io import StringIO
 
 from ._compat import ast_parse
-from .numeric._bitarray import bitarray
+from .numeric._bitarray import _isNumeric
 
 
 def _printExcInfo():
@@ -89,7 +89,7 @@ def _isTupleOfBitArray(obj):
     if not isinstance(obj, tuple):
         return False
     for e in obj:
-        if not isinstance(e, bitarray):
+        if not _isNumeric(e):
             return False
     return True
 

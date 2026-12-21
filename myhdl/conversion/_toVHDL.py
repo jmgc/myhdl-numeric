@@ -75,7 +75,7 @@ from ..conversion._analyze import _analyzeSigs, _analyzeMems, \
 from ..conversion._misc import _error, _kind, _context, \
     _ConversionMixin, _Label, _genUniqueSuffix, _isConstant
 from ..conversion._toVHDLPackage import _package
-from ..numeric._bitarray import bitarray
+from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
 from ..numeric._conversion import numeric_types, numeric_functions_dict, \
     numeric_attributes_dict
 from ..numeric._sfixba import sfixba, fixmath
@@ -5518,8 +5518,8 @@ def inferVhdlClass(obj):
             vhd = vhd_signed
         else:
             vhd = vhd_unsigned
-    elif (isinstance(obj, _Signal) and issubclass(obj._type, bitarray)) or \
-            isinstance(obj, bitarray):
+    elif (isinstance(obj, _Signal) and _isNumericType(obj._type)) or \
+            _isNumeric(obj):
         if isinstance(obj, _Signal):
             if isinstance(obj, _TristateSignal):
                 obj = obj._orival
@@ -5533,7 +5533,7 @@ def inferVhdlClass(obj):
             vhd = vhd_signed
         elif isinstance(obj, sfixba):
             vhd = vhd_sfixed
-        elif isinstance(obj, bitarray):
+        elif _isNumeric(obj):
             vhd = vhd_vector
     elif (isinstance(obj, _Signal) and obj._type is bool) or \
             isinstance(obj, bool):

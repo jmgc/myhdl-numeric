@@ -30,7 +30,7 @@ from ._Signal import _Signal
 from ._intbv import intbv
 from ._simulator import _simulator
 from ._bin import bin
-from .numeric._bitarray import bitarray
+from .numeric._bitarray import bitarray, _isNumeric
 from .numeric._uintba import uintba
 from ._Waiter import _SignalWaiter, _SignalTupleWaiter
 
@@ -102,7 +102,7 @@ class _SliceSignal(_ShadowSignal):
         """The root signal and this slice's bounds in its Verilog vector,
         which starts at 0 for the numeric types too."""
         root, left, right = self._root()
-        if isinstance(root._val, bitarray) and root._val.low:
+        if _isNumeric(root._val) and root._val.low:
             low = root._val.low
             left -= low
             if right is not None:

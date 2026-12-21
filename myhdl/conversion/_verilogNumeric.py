@@ -38,7 +38,7 @@ import sys
 from contextlib import contextmanager
 from copy import copy
 
-from ..numeric._bitarray import bitarray
+from ..numeric._bitarray import bitarray, _isNumeric
 from ..numeric._sintba import sintba
 from ..numeric._uintba import uintba
 from ..numeric._sfixba import sfixba, fixmath
@@ -490,7 +490,7 @@ def _is_sym(*values):
     for value in values:
         if isinstance(value, (SymInt, SymBool, SymFloat)):
             return True
-        if isinstance(value, bitarray) and isinstance(value._val, SymInt):
+        if _isNumeric(value) and isinstance(value._val, SymInt):
             return True
     return False
 
@@ -635,7 +635,7 @@ def _setitem(self, key, val):
     else:
         index = key.__index__() - self._low
         mask = 1 << index
-    if isinstance(val, bitarray):
+    if _isNumeric(val):
         val = val._val != 0
     if isinstance(val, (SymBool, SymInt)):
         set_ = ite(val, mask, 0)
@@ -651,7 +651,7 @@ def _setitem(self, key, val):
 def _ilshift(self, other):
     if not _is_sym(self, other):
         return _orig(bitarray, '__ilshift__')(self, other)
-    if isinstance(other, bitarray) and other.low == 0:
+    if _isNumeric(other) and other.low == 0:
         other = other._val
     elif not isinstance(other, int):
         return NotImplemented
@@ -664,7 +664,7 @@ def _ilshift(self, other):
 def _irshift(self, other):
     if not _is_sym(self, other):
         return _orig(bitarray, '__irshift__')(self, other)
-    if isinstance(other, bitarray) and other.low == 0:
+    if _isNumeric(other) and other.low == 0:
         other = other._val
     elif not isinstance(other, int):
         return NotImplemented
@@ -841,7 +841,7 @@ def _sfixba_truediv(self, other):
         value = sfixba(other, self)
     elif isinstance(other, sfixba):
         value = other
-    elif isinstance(other, bitarray):
+    elif _isNumeric(other):
         value = sfixba(other, maths=self)
     else:
         return NotImplemented
@@ -869,7 +869,7 @@ def _sfixba_mod(self, other):
         value = sfixba(other, self)
     elif isinstance(other, sfixba):
         value = other
-    elif isinstance(other, bitarray):
+    elif _isNumeric(other):
         value = sfixba(other, maths=self)
     else:
         return NotImplemented
@@ -985,9 +985,9 @@ def format_key(obj):
 
 
 def static_key(value):
-    if isinstance(value, bitarray):
+    if _isNumeric(value):
         return ('const',) + format_key(value) + (value._val,)
-    if hasattr(value, '_init') and isinstance(value._init, bitarray):
+    if hasattr(value, '_init') and _isNumeric(value._init):
         # a signal used as a format
         return ('format',) + format_key(value._init)
     if isinstance(value, fixmath):
@@ -998,15 +998,15 @@ def static_key(value):
 
 def proto_of(obj):
     """A fresh numeric object of the format of obj."""
-    if hasattr(obj, '_init') and isinstance(obj._init, bitarray):
+    if hasattr(obj, '_init') and _isNumeric(obj._init):
         obj = obj._init
     result = copy(obj)
     return result
 
 
 def is_numeric(obj):
-    return isinstance(obj, bitarray) or \
-        (hasattr(obj, '_init') and isinstance(obj._init, bitarray))
+    return _isNumeric(obj) or \
+        (hasattr(obj, '_init') and _isNumeric(obj._init))
 
 
 def raw_literal(value):
@@ -1191,7 +1191,7 @@ class NumericFunctions:
         width = 64 + 2 * sum(op.width() for op in operands
                              if isinstance(op, Dynamic))
         for op in operands:
-            if isinstance(op, bitarray):
+            if _isNumeric(op):
                 width += 2 * len(op)
         while True:
             body = _Body(width)
@@ -1230,7 +1230,7 @@ class NumericFunctions:
                     proto._val = SymInt(body.reg(name))
                     args.append(proto)
             result = func(*args)
-            if isinstance(result, bitarray):
+            if _isNumeric(result):
                 fmt = type(result)(0, result)
                 width = len(result)
                 sign = "signed " if result.is_signed else ""

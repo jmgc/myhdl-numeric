@@ -53,7 +53,7 @@ from .._util import _isTupleOfInts, _flatten, _makeAST, _isTupleOfFloats, _isTup
 from .._resolverefs import _AttrRefTransformer
 from ..numeric._conversion import numeric_functions_dict, \
     numeric_attributes_dict
-from ..numeric._bitarray import bitarray
+from ..numeric._bitarray import bitarray, _isNumeric
 
 
 
@@ -656,9 +656,9 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         if isinstance(op, ast.Not):
             node.obj = bool()
         elif isinstance(op, (ast.UAdd, ast.USub, ast.Invert)) and \
-                not (isinstance(node.obj, bitarray) or
+                not (_isNumeric(node.obj) or
                      (isinstance(node.obj, _Signal) and
-                      isinstance(node.obj._init, bitarray))):
+                      _isNumeric(node.obj._init))):
             node.obj = int(-1)
 
     def visit_Attribute(self, node):
@@ -706,8 +706,8 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                 node.obj = obj.max
             elif node.attr == 'signed':
                 node.obj = intbv.signed
-        if isinstance(obj, bitarray) or \
-                (isinstance(obj, _Signal) and isinstance(obj._init, bitarray)):
+        if _isNumeric(obj) or \
+                (isinstance(obj, _Signal) and _isNumeric(obj._init)):
             if node.attr in numeric_attributes_dict:
                 node.obj = getattr(obj, node.attr)
             elif node.attr in numeric_functions_dict.values():
@@ -1089,7 +1089,7 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
             obj = obj._init
         if isinstance(obj, intbv):
             return obj.max - obj.min
-        elif isinstance(obj, bitarray):
+        elif _isNumeric(obj):
             return 1 << len(obj)
         elif isinstance(obj, EnumItemType):
             return len(obj._type)
