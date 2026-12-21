@@ -63,6 +63,38 @@ def _refuseNumberCompare(self, other):
                         % type(other).__name__)
 
 
+def _rawBitsOperandError(symbol):
+    """The TypeError for an arithmetic or bitwise operation on raw bits."""
+    return TypeError("unsupported operand for %s: a bitarray (raw bits) has "
+                     "no numeric value: use its .unsigned() or .signed()"
+                     % symbol)
+
+
+def _rawBitsBinary(symbol):
+    """A binary operator a plain bitarray does not have.
+
+    Raw bits raise TypeError with the .unsigned()/.signed() advice; the
+    subclasses that inherit the operator return NotImplemented, as
+    before. Python has already tried the other operand's reflected
+    operator when this one is reached on a plain bitarray, so raising
+    hides no supported combination."""
+    def method(self, other, *args):
+        if type(self) is bitarray:
+            raise _rawBitsOperandError(symbol)
+        return NotImplemented
+    return method
+
+
+def _rawBitsCompare(symbol):
+    """An ordering a plain bitarray does not have (see _rawBitsBinary)."""
+    def method(self, other):
+        if type(self) is bitarray:
+            raise TypeError("'%s': a bitarray (raw bits) has no order: "
+                            "compare its .unsigned() or .signed()" % symbol)
+        return NotImplemented
+    return method
+
+
 class bitarray:
 
     # True only for intbv, which becomes a subclass of bitarray (see
@@ -506,12 +538,16 @@ class bitarray:
     def _not_implemented_binary(self, arg):
         return NotImplemented
 
-    # integer-like methods
-    __add__ = __radd__ = __sub__ = __rsub__ = \
-        __mul__ = __rmul__ = __div__ = __rdiv__ = \
-        __truediv__ = __rtruediv__ = __floordiv__ = __rfloordiv__ = \
-        __mod__ = __rmod__ = __pow__ = __rpow__ = \
-        __rlshift__ = __rrshift__ = _not_implemented_binary
+    # integer-like methods: raw bits have none
+    __add__ = __radd__ = _rawBitsBinary('+')
+    __sub__ = __rsub__ = _rawBitsBinary('-')
+    __mul__ = __rmul__ = _rawBitsBinary('*')
+    __div__ = __rdiv__ = __truediv__ = __rtruediv__ = _rawBitsBinary('/')
+    __floordiv__ = __rfloordiv__ = _rawBitsBinary('//')
+    __mod__ = __rmod__ = _rawBitsBinary('%')
+    __pow__ = __rpow__ = _rawBitsBinary('**')
+    __rlshift__ = _rawBitsBinary('<<')
+    __rrshift__ = _rawBitsBinary('>>')
 
     def __lshift__(self, other):
         if isinstance(other, int):
@@ -544,6 +580,9 @@ class bitarray:
             result._val = left._val & right._val
             result._wrap()
             return result
+        elif type(self) is bitarray and \
+                (isinstance(other, int) or _isIntbv(other)):
+            raise _rawBitsOperandError('&')
         else:
             return NotImplemented
 
@@ -562,6 +601,9 @@ class bitarray:
             result._val = left._val | right._val
             result._wrap()
             return result
+        elif type(self) is bitarray and \
+                (isinstance(other, int) or _isIntbv(other)):
+            raise _rawBitsOperandError('|')
         else:
             return NotImplemented
 
@@ -580,6 +622,9 @@ class bitarray:
             result._val = left._val ^ right._val
             result._wrap()
             return result
+        elif type(self) is bitarray and \
+                (isinstance(other, int) or _isIntbv(other)):
+            raise _rawBitsOperandError('^')
         else:
             return NotImplemented
 
@@ -673,7 +718,10 @@ class bitarray:
         else:
             return NotImplemented
 
-    __lt__ = __le__ = __gt__ = __ge__ = _not_implemented_binary
+    __lt__ = _rawBitsCompare('<')
+    __le__ = _rawBitsCompare('<=')
+    __gt__ = _rawBitsCompare('>')
+    __ge__ = _rawBitsCompare('>=')
 
     # representation
     def __str__(self):

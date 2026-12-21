@@ -22,7 +22,7 @@
 
 
 from myhdl._bin import bin
-from myhdl.numeric._bitarray import bitarray, _isNumeric
+from myhdl.numeric._bitarray import bitarray, _isNumeric, _refuseNumberCompare
 import builtins
 
 class intbv(bitarray):
@@ -465,36 +465,54 @@ class intbv(bitarray):
 
     # comparisons
     def __eq__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val == other._val
         else:
             return self._val == other
 
     def __ne__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val != other._val
         else:
             return self._val != other
 
     def __lt__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val < other._val
         else:
             return self._val < other
 
     def __le__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val <= other._val
         else:
             return self._val <= other
 
     def __gt__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val > other._val
         else:
             return self._val > other
 
     def __ge__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val >= other._val
         else:
@@ -524,6 +542,10 @@ class intbv(bitarray):
         def _refuse(self, *args, _name=_name, **kwargs):
             raise TypeError("intbv has no {0}: use uintba or sintba"
                             .format(_name))
+        _refuse.__name__ = _name
+        _refuse.__qualname__ = 'intbv.' + _name
+        _refuse.__doc__ = ("Refused: intbv has no {0} (a numeric-only "
+                           "method); use uintba or sintba.".format(_name))
         locals()[_name] = _refuse
     del _name, _refuse
 

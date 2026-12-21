@@ -271,3 +271,59 @@ def test_numeric_equality_unchanged():
     assert sintba(-1, 3) == -1
     assert sfixba(1.5, 4, -2) == 1.5
     assert uintba(concat(True, False, True)) == 5
+
+
+@pytest.mark.parametrize('number', [intbv(5)[3:], modbv(5)[3:]],
+                         ids=['intbv', 'modbv'])
+def test_intbv_bitarray_compare_names_its_type(number):
+    b = bitarray(5, 3, 0)
+    name = type(number).__name__
+    for compare in (lambda: number == b, lambda: number != b,
+                    lambda: number < b, lambda: number <= b,
+                    lambda: number > b, lambda: number >= b,
+                    lambda: Signal(number) == b):
+        with pytest.raises(TypeError, match="compare with %s: " % name):
+            compare()
+
+
+RAW_BITS_ADVICE = "use its \\.unsigned\\(\\) or \\.signed\\(\\)"
+
+
+def test_bitarray_arithmetic_advice():
+    b = concat(intbv(5)[3:], True)
+    for op in (lambda: b + 1, lambda: 1 + b, lambda: b - 1, lambda: b * b,
+               lambda: b // 2, lambda: b % 2, lambda: b ** 2,
+               lambda: 1 << b, lambda: b & 1, lambda: 1 | b,
+               lambda: b ^ intbv(1)[4:], lambda: intbv(1)[4:] & b,
+               lambda: uintba(1, 4) + b, lambda: b + uintba(1, 4),
+               lambda: b + sintba(1, 4), lambda: b + intbv(1)[4:]):
+        with pytest.raises(TypeError, match=RAW_BITS_ADVICE):
+            op()
+    c = concat(intbv(5)[3:], True)
+    with pytest.raises(TypeError, match=RAW_BITS_ADVICE):
+        c += 1
+    for op in (lambda: b < 5, lambda: 5 <= b, lambda: b > True,
+               lambda: uintba(1, 4) < b):
+        with pytest.raises(TypeError, match="compare its \\.unsigned\\(\\)"):
+            op()
+
+
+def test_numeric_operators_with_bitarray_unchanged():
+    b = bitarray(5, 4, 0)
+    # the numeric types keep their results with raw bits
+    assert repr(sfixba(1.5, 4, -2) + b) == repr(b + sfixba(1.5, 4, -2))
+    assert type(b & uintba(1, 4)) is bitarray
+    assert type(uintba(1, 4) & b) is bitarray
+    assert b < sfixba(7.5, 5, -2)
+    # numeric types that do not support an operator return NotImplemented
+    assert bitarray.__add__(uintba(1, 4), 1) is NotImplemented
+    assert bitarray.__lt__(uintba(1, 4), 1) is NotImplemented
+
+
+def test_intbv_refusal_method_names():
+    for name in ('resize', 'swap', 'unsigned', 'internal',
+                 'and_reduce', 'or_reduce', 'xor_reduce'):
+        method = getattr(intbv, name)
+        assert method.__name__ == name
+        assert method.__qualname__ == 'intbv.' + name
+        assert 'use uintba or sintba' in method.__doc__
