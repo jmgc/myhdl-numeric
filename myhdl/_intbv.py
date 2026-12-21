@@ -22,7 +22,7 @@
 
 
 from myhdl._bin import bin
-from myhdl.numeric._bitarray import bitarray
+from myhdl.numeric._bitarray import bitarray, _isNumeric
 import builtins
 
 class intbv(bitarray):
@@ -50,6 +50,22 @@ class intbv(bitarray):
 
     # Does not call bitarray.__init__.
     def __init__(self, val=0, min=None, max=None, _nrbits=0):
+        if _isNumeric(val):
+            # imported here: the numeric modules import intbv
+            from myhdl.numeric._sintba import sintba
+            from myhdl.numeric._uintba import uintba
+            from myhdl.numeric._sfixba import sfixba
+            # numeric value: take its format; a numeric type is not an int
+            # (uintba is a sintba subclass, so test it first)
+            if isinstance(val, sfixba):
+                raise TypeError("intbv of an sfixba: use int() or resize()")
+            nbits = len(val)
+            if isinstance(val, sintba) and not isinstance(val, uintba):
+                min, max = -2**(nbits-1), 2**(nbits-1)
+                val = val._val
+            else:
+                min, max = 0, 2**nbits
+                val = int(val)
         if _nrbits:
             self._min = 0
             self._max = 2**_nrbits

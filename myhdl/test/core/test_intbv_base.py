@@ -159,3 +159,28 @@ def test_resize_refuses_intbv_format():
     assert sintba(3, 8).resize(4).high == 4
     assert sintba(3, 8).resize(sintba(0, 6)).high == 6
     assert sfixba(3, 8, 0).resize(sfixba(0, 6, 0)).high == 6
+
+
+def test_intbv_from_numeric():
+    v = intbv(uintba(5, 8))
+    assert v == 5 and len(v) == 8 and v.min == 0 and v.max == 256
+    # a plain bitarray is unsigned too
+    b = intbv(bitarray(5))
+    assert b == 5 and b.min == 0 and len(b) == len(bitarray(5))
+    sval = sintba(-3, 4)
+    assert sval._val == -3
+    w = intbv(sval)
+    assert w == -3 and len(w) == 4 and w.min == -8 and w.max == 8
+    assert intbv(sintba(3, 4)) == 3
+    with pytest.raises(TypeError, match="intbv of an sfixba: use int"):
+        intbv(sfixba(1.5, 4, -2))
+    # modbv inherits the constructor
+    m = modbv(uintba(5, 8))
+    assert m == 5 and len(m) == 8
+
+
+def test_intbv_from_intbv_unchanged():
+    for src in (intbv(5, min=-8, max=8), modbv(5, min=0, max=16)):
+        c = intbv(src)
+        assert c == 5 and c.min == src.min and c.max == src.max
+        assert len(c) == len(src)
