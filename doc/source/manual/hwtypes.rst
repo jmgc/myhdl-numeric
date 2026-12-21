@@ -342,6 +342,170 @@ the data bus and convert them as follows::
 where ``real`` and ``imag`` are ``Signal(sintba(0, 4))``.
 
 
+.. _hwtypes-sfixba:
+
+Fixed point: ``sfixba``
+=======================
+
+.. index:: single: sfixba; basic usage
+           single: fixed point
+
+An ``sfixba`` is a signed fixed-point number, as the VHDL ``sfixed`` type of
+``IEEE.fixed_pkg``. It is created from a value and a *format*: the index of
+the highest bit plus one (*high*) and the index of the lowest bit (*low*).
+The integer bits, sign bit included, are ``high-1`` down to ``0``, and the
+fraction bits ``-1`` down to *low*::
+
+    sfixba(val, high, low)
+
+For example, ``sfixba(1.25, 4, -4)`` has 4 integer bits and 4 fraction bits,
+so it holds the values -8 .. 7.9375 in steps of 1/16:
+
+    >>> a = sfixba(1.25, 4, -4)
+    >>> a
+    sfixba(+0x1.4, high=4, low=-4)
+    >>> float(a), len(a), a.high, a.low
+    (1.25, 8, 4, -4)
+
+As with the integer types, an ``sfixba`` in place of *high* and *low*
+gives its format. Without a format, the value takes the smallest one that
+holds it:
+
+    >>> fmt = sfixba(0, 6, -6)
+    >>> sfixba(1.25, fmt)
+    sfixba(+0x01.40, high=6, low=-6)
+    >>> sfixba(0.375)
+    sfixba(+0x.6, high=0, low=-3)
+
+.. index:: single: sfixba; rounding
+           single: sfixba; saturation
+
+Rounding and saturation
+-----------------------
+
+A value that does not fit the format is rounded to the nearest
+representable value and saturated to the largest one, as ``fixed_pkg`` does
+by default:
+
+    >>> float(sfixba(1.3, 4, -4))
+    1.3125
+    >>> float(sfixba(20.0, 4, -4))
+    7.9375
+
+The *overflow* and *rounding* arguments, or a ``fixmath`` object, choose
+the other behaviors: wrapping instead of saturating, and truncation instead
+of rounding:
+
+    >>> float(sfixba(1.3, 4, -4, fixmath.overflows.saturate,
+    ...              fixmath.roundings.truncate))
+    1.25
+    >>> float(sfixba(20.0, 4, -4, fixmath.overflows.wrap))
+    4.0
+
+.. index:: single: sfixba; arithmetic
+           single: sfixba; resize
+
+Arithmetic and resize
+---------------------
+
+Arithmetic never loses bits: the result format grows as in ``fixed_pkg``.
+A sum has one more integer bit than the wider operand and the finer of the
+two fraction widths; a product has the sum of the formats:
+
+    >>> a = sfixba(1.25, 4, -4)
+    >>> b = sfixba(-0.5, 2, -2)
+    >>> a + b
+    sfixba(+0x0.c, high=5, low=-4)
+    >>> a * b
+    sfixba(-0x00.a0, high=7, low=-6)
+
+An :class:`int` or :class:`float` operand takes the format of the ``sfixba``
+operand:
+
+    >>> a + 0.5
+    sfixba(+0x1.c, high=5, low=-4)
+
+To store a result in a signal or variable of a given format, use
+:meth:`resize`, with a format or with *high* and *low*. It rounds and
+saturates like the constructor:
+
+    >>> (a * a).resize(a)
+    sfixba(+0x1.9, high=4, low=-4)
+    >>> sfixba(7.5, 4, -4).resize(3, -2)
+    sfixba(+0x3.c, high=3, low=-2)
+
+:meth:`scalb` multiplies by a power of two by moving the binary point, so
+it costs no hardware:
+
+    >>> float(a.scalb(2))
+    5.0
+
+:func:`float` gives the value, and :func:`int` the value rounded to an
+integer. Comparisons work with numbers and other ``sfixba`` values:
+
+    >>> int(sfixba(2.75, 4, -4)), a > 1, a == 1.25
+    (3, True, True)
+
+.. index:: single: sfixba; bits
+
+Bits and formatting
+-------------------
+
+Fraction bits have negative indices. A slice gives the bits as an
+``sfixba`` with no fraction bits:
+
+    >>> a[0], a[-2]
+    (True, True)
+    >>> a[2:-2]
+    sfixba(+0x5., high=4, low=0)
+
+:func:`str` gives the bits with a binary point; the format specs ``'b'``,
+``'o'`` and ``'x'`` give the signed value in binary, octal and hexadecimal:
+
+    >>> str(a)
+    '0001.0100'
+    >>> format(a, 'x'), format(-a, 'b')
+    ('+1.4', '-0001.0100')
+
+A fixed-point design
+--------------------
+
+A fixed-point filter shows how the formats work together. In the
+following 4-tap FIR filter, the products and the sum grow as needed, so
+nothing overflows inside; only the output is rounded and saturated to its
+format, by :meth:`resize`::
+
+    from myhdl import block, always_seq, Signal, sfixba
+
+    X_FORMAT = sfixba(0, 1, -11)     # -1 .. 1-2**-11
+    Y_FORMAT = sfixba(0, 2, -11)
+    COEF_FORMAT = sfixba(0, 1, -11)
+
+    @block
+    def fir(y, x, clk, reset, coefs):
+        c0, c1, c2, c3 = [sfixba(c, COEF_FORMAT) for c in coefs]
+
+        x1 = Signal(sfixba(0, x))
+        x2 = Signal(sfixba(0, x))
+        x3 = Signal(sfixba(0, x))
+
+        @always_seq(clk.posedge, reset=reset)
+        def logic():
+            x1.next = x
+            x2.next = x1
+            x3.next = x2
+            acc = c0 * x + c1 * x1 + c2 * x2 + c3 * x3
+            y.next = acc.resize(y)
+
+        return logic
+
+The coefficients are constants of the block: the convertor writes them as
+VHDL ``sfixed`` constants, and folds them as sized literals into the Verilog
+arithmetic functions. The complete
+example, with a test bench, is :file:`example/manual/fixedpoint.py`, and
+its converted code is shown in :ref:`conv-usage-sfixba`.
+
+
 .. _hwtypes-rawbits:
 
 Raw bits
