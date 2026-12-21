@@ -127,7 +127,11 @@ class _VerificationClass:
         self._analyze_only = analyze_only
 
     def __call__(self, func, *args, **kwargs):
-        from .._block import _Block
+        from .._block import _Block, block_decorator
+        if isinstance(func, block_decorator):
+            # a block function: convert its instance
+            func = func(*args, **kwargs)
+            args, kwargs = (), {}
         if not self.simulator:
             raise ValueError("No simulator specified")
         if self.simulator not in _simulators:

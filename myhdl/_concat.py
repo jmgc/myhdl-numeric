@@ -24,7 +24,7 @@
 
 from ._intbv import intbv
 from ._Signal import _Signal
-from .numeric._bitarray import bitarray
+from .numeric._bitarray import bitarray, _isNumeric
 
 
 def concat(base, *args):
@@ -51,6 +51,13 @@ def concat(base, *args):
         raise TypeError("concat: inappropriate first argument type: %s"
                         % type(base))
 
+    if not basewidth:
+        # an unsized first argument takes the bits its value needs
+        if val < 0:
+            raise TypeError("concat: an unsized negative first argument "
+                            "has no width")
+        basewidth = max(1, val.bit_length())
+
     width = 0
     for i, arg in enumerate(args):
         if isinstance(arg, (intbv, bitarray)):
@@ -76,10 +83,6 @@ def concat(base, *args):
         width += w
         val = val << w | v & (1 << w)-1
 
-    if basewidth:
-        if isinstance(base, bitarray):
-            return type(base)(val, basewidth + width, 0)
-        else:
-            return intbv(val, _nrbits=basewidth + width)
-    else:
-        return intbv(val)
+    if _isNumeric(base):
+        return type(base)(val, basewidth + width, 0)
+    return bitarray(val, basewidth + width, 0)

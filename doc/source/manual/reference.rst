@@ -244,6 +244,12 @@ Shadow signals
    The new signal follows the value changes of the signal arguments. The non-signal
    arguments are used to define constant values in the concatenation.
 
+   The value of the signal is a ``bitarray`` (raw bits, from
+   ``myhdl.numeric._bitarray``), whatever the argument types are. It is
+   converted to a VHDL ``std_logic_vector``. The rules for raw bits are given
+   with :func:`concat`; in particular, arithmetic and comparisons with numbers
+   need ``.unsigned()`` or ``.signed()``.
+
 .. class:: TristateSignal(val)
 
     This class is used to construct a new tristate signal. The
@@ -606,18 +612,46 @@ useful for hardware description.
 
 .. function:: concat(base [, arg ...])
 
-   Returns an :class:`intbv` object formed by concatenating the arguments.
+   Returns the bits formed by concatenating the arguments, the first argument
+   in the most significant position.
 
    The following argument types are supported: :class:`intbv` objects with a
    defined bit width, :class:`bool` objects, signals of the previous objects, and
-   bit strings. All these objects have a defined bit width.
+   bit strings. All these objects have a defined bit width. The numeric types
+   ``uintba``, ``sintba`` and ``sfixba``, and signals of them, are supported too.
 
    The first argument *base* is special as it does not need to have a
    defined bit width. In addition to
    the previously mentioned objects, unsized :class:`intbv` and :class:`int`
-    objects are supported, as well as signals of such objects.
+   objects are supported, as well as signals of such objects. An unsized
+   non-negative value takes ``max(1, base.bit_length())`` bits; an unsized
+   negative value raises :exc:`TypeError`. A sized negative *base* contributes
+   its two's complement bits.
 
-   :rtype: :class:`intbv`
+   When *base* is a ``uintba``, ``sintba`` or ``sfixba``, the result has the
+   type of *base*. Otherwise the result is a ``bitarray`` (raw bits, from
+   ``myhdl.numeric._bitarray``), not an :class:`intbv`. Raw bits are converted
+   to a VHDL ``std_logic_vector``, and they have no numeric value of their own:
+
+   * ``.unsigned()`` and ``.signed()`` read the same bits as a ``uintba`` or a
+     ``sintba`` (in the converted code, a cast); use them for arithmetic and
+     for comparisons with numbers.
+   * ``int()`` gives the unsigned value of the bits.
+   * Arithmetic operators raise :exc:`TypeError`, and so do ``&``, ``|`` and
+     ``^`` with an :class:`int`, :class:`bool`, :class:`intbv` or
+     :class:`modbv`. Between raw bits and raw bits or a numeric type, ``&``,
+     ``|``, ``^`` and ``~`` work bit by bit.
+   * ``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``, ``in`` and ``not in`` with
+     an :class:`int`, :class:`bool`, :class:`intbv` or :class:`modbv` raise
+     :exc:`TypeError` in simulation and :exc:`ConversionError` in conversion.
+   * ``<<`` and ``>>`` by an :class:`int` shift within the width of the bits:
+     bits shifted out are lost, the result is not widened as with an
+     :class:`intbv`.
+   * Raw bits can be assigned to an :class:`intbv`, :class:`bool` or
+     :class:`int` signal, and to a slice of an :class:`intbv`; they give their
+     unsigned value.
+
+   :rtype: ``bitarray``, or the type of a numeric *base*
 
 
 :func:`downrange`

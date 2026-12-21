@@ -1,7 +1,6 @@
 from myhdl._block import block
 from myhdl import instance, delay, StopSimulation, Signal, intbv
 from myhdl import conversion
-from myhdl.test.conftest import bug
 
 
 def second_level(value, delta):
@@ -67,13 +66,21 @@ def test_block():
     assert True
 
 
-@bug("Block analysis is not fully functional.", "Verilog")
 def test_block_analyze():
-    assert conversion.analyze(block_test_bench) == 0
+    old = conversion.analyze.simulator
+    conversion.analyze.simulator = 'iverilog'
+    try:
+        assert conversion.analyze(block_test_bench) == 0
+    finally:
+        conversion.analyze.simulator = old
 
 
-@bug("Block analysis is not fully functional.", "Verilog")
 def test_block_verify():
+    old = conversion.verify.simulator
+    conversion.verify.simulator = 'iverilog'
     conversion.toVerilog.name = 'test_block_verify'
-    assert conversion.verify(block_test_bench) == 0
-    conversion.toVerilog.name = None
+    try:
+        assert conversion.verify(block_test_bench) == 0
+    finally:
+        conversion.toVerilog.name = None
+        conversion.verify.simulator = old

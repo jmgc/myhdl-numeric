@@ -22,11 +22,50 @@
 
 
 from myhdl._bin import bin
+from myhdl.numeric._bitarray import bitarray, _isNumeric, _refuseNumberCompare
 import builtins
 
-class intbv:
+class intbv(bitarray):
 
+    # intbv keeps its own semantics; _isNumeric excludes it.
+    _intbv_compat = True
+
+    # A plain class attribute over bitarray's read-only property, so that
+    # the assignment in __init__ works.
+    _nrbits = 0
+
+    # bitarray's high and low read these.
+    _low = 0
+
+    @property
+    def _high(self):
+        return self._nrbits
+
+    @property
+    def is_signed(self):
+        return self._min is not None and self._min < 0
+
+    # bitarray's __format__ would accept format specs; intbv never did.
+    __format__ = object.__format__
+
+    # Does not call bitarray.__init__.
     def __init__(self, val=0, min=None, max=None, _nrbits=0):
+        if _isNumeric(val):
+            # imported here: the numeric modules import intbv
+            from myhdl.numeric._sintba import sintba
+            from myhdl.numeric._uintba import uintba
+            from myhdl.numeric._sfixba import sfixba
+            # numeric value: take its format; a numeric type is not an int
+            # (uintba is a sintba subclass, so test it first)
+            if isinstance(val, sfixba):
+                raise TypeError("intbv of an sfixba: use int() or resize()")
+            nbits = len(val)
+            if isinstance(val, sintba) and not isinstance(val, uintba):
+                min, max = -2**(nbits-1), 2**(nbits-1)
+                val = val._val
+            else:
+                min, max = 0, 2**nbits
+                val = int(val)
         if _nrbits:
             self._min = 0
             self._max = 2**_nrbits
@@ -426,36 +465,54 @@ class intbv:
 
     # comparisons
     def __eq__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val == other._val
         else:
             return self._val == other
 
     def __ne__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val != other._val
         else:
             return self._val != other
 
     def __lt__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val < other._val
         else:
             return self._val < other
 
     def __le__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val <= other._val
         else:
             return self._val <= other
 
     def __gt__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val > other._val
         else:
             return self._val > other
 
     def __ge__(self, other):
+        if type(other) is bitarray:
+            # raw bits: refused, naming this operand's type
+            _refuseNumberCompare(other, self)
         if isinstance(other, intbv):
             return self._val >= other._val
         else:
@@ -478,6 +535,19 @@ class intbv:
 
     def __repr__(self):
         return "intbv(" + repr(self._val) + ")"
+
+    # the numeric-only methods bitarray provides
+    for _name in ('resize', 'swap', 'unsigned', 'internal',
+                  'and_reduce', 'or_reduce', 'xor_reduce'):
+        def _refuse(self, *args, _name=_name, **kwargs):
+            raise TypeError("intbv has no {0}: use uintba or sintba"
+                            .format(_name))
+        _refuse.__name__ = _name
+        _refuse.__qualname__ = 'intbv.' + _name
+        _refuse.__doc__ = ("Refused: intbv has no {0} (a numeric-only "
+                           "method); use uintba or sintba.".format(_name))
+        locals()[_name] = _refuse
+    del _name, _refuse
 
     def signed(self):
         ''' return integer with the signed value of the intbv instance

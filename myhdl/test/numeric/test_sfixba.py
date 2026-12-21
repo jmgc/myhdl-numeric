@@ -1156,6 +1156,45 @@ class TestSFixBaAsInt(TestCase):
     def testFloat(self):
         self.conversionCheck(float)
 
+    def testFormatSign(self):
+        """A negative value prints its sign once, in every format."""
+        for high, low in ((5, 1), (6, 0), (4, -4), (1, -5), (0, -6)):
+            for value in (-13, -8, -1.25, -0.25, 0, 0.75, 3):
+                with warnings.catch_warnings():
+                    warnings.simplefilter('ignore')
+                    x = sfixba(value, high, low)
+                for spec in ('b', 'o', 'x'):
+                    text = format(x, spec)
+                    sign = '-' if x < 0 else '+'
+                    self.assertEqual(text[0], sign, (high, low, value, spec))
+                    self.assertNotIn('-', text[1:],
+                                     (high, low, value, spec))
+                    self.assertNotIn('+', text[1:],
+                                     (high, low, value, spec))
+
+    def testFormatOctValue(self):
+        """The octal text gives the value back, fraction digits included."""
+        for high, low in ((4, -4), (0, -6), (1, -5), (4, -1), (3, -3),
+                          (5, 1), (6, 0), (-2, -7)):
+            for raw in range(-(1 << (high - low - 1)),
+                             1 << (high - low - 1)):
+                x = sfixba(0, high, low)
+                x._val = raw
+                text = format(x, 'o')
+                sign, digits = text[0], text[1:]
+                if '.' in digits:
+                    whole, fraction = digits.split('.')
+                else:
+                    whole, fraction = digits, ''
+                value = int(whole or '0', 8)
+                if fraction:
+                    value += int(fraction, 8) / 8 ** len(fraction)
+                    self.assertEqual(len(fraction), -(low // 3),
+                                     (high, low, raw, text))
+                if sign == '-':
+                    value = -value
+                self.assertEqual(value, float(x), (high, low, raw, text))
+
     def testOct(self):
         try:
             self.conversionCheck(oct)

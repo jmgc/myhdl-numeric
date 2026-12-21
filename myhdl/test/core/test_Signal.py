@@ -31,7 +31,8 @@ from random import randrange
 import pytest
 
 from myhdl._simulator import _simulator
-from myhdl import Signal, intbv
+from myhdl import Signal, intbv, concat, uintba
+from myhdl.numeric._bitarray import bitarray
 from myhdl._simulator import _simulator
 
 random.seed(1)  # random, but deterministic
@@ -557,6 +558,42 @@ class TestSignalBoolBounds:
         for v in (-1, -8, 2, 5):
             with pytest.raises(ValueError):
                 s.next = v
+
+
+class TestSignalRawBits:
+    """A bool or int signal takes raw bits (a plain bitarray, e.g. a
+    concat result) by their unsigned value, as it took an intbv."""
+
+    def testBoolFromRawBits(self):
+        a = Signal(intbv(5)[3:])
+        b = Signal(bool(1))
+        s = Signal(bool(0))
+        s.next = concat(a, b)[2:1]
+        assert s.next == 1 and type(s.next) is int
+        s.next = concat(b)
+        assert s.next == 1
+        s.next = concat(a, b)[1:0]
+        assert s.next == 1
+        s.next = concat(a, False)[1:0]
+        assert s.next == 0
+        with pytest.raises(ValueError):
+            s.next = concat(a, b)
+
+    def testBoolFromNumeric(self):
+        s = Signal(bool(0))
+        s.next = uintba(1, 1)
+        assert s.next == uintba(1, 1)
+
+    def testIntFromRawBits(self):
+        a = Signal(intbv(5)[4:])
+        b = Signal(bool(1))
+        s = Signal(0)
+        s.next = concat(a, b)
+        assert s.next == 11 and type(s.next) is int
+        s.next = bitarray(0b1111, 4, 0)
+        assert s.next == 15
+        with pytest.raises(TypeError):
+            s.next = uintba(3, 4)
 
 
 class TestSignalIntbvBounds:

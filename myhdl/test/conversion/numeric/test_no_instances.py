@@ -1,3 +1,4 @@
+from myhdl.test.conftest import vhdl_only
 from myhdl import uintba, sintba, sfixba, Signal, instance, delay, conversion, ExtractHierarchyError, always_comb
 
 
@@ -151,6 +152,7 @@ def std_logic_ports_test_sfixba_array_bench():
     return entity, stimulus
 
 
+@vhdl_only("Instances drive one signal: VHDL resolves std_logic, Verilog cannot")
 def test_std_logic_ports_sfixba_array():
     tmp_val = conversion.toVHDL.std_logic_ports
     conversion.toVHDL.std_logic_ports = True
@@ -183,6 +185,7 @@ def std_logic_ports_test_intba_array_bench():
     return entity, stimulus
 
 
+@vhdl_only("Instances drive one signal: VHDL resolves std_logic, Verilog cannot")
 def test_std_logic_ports_intba_array():
     tmp_val = conversion.toVHDL.std_logic_ports
     conversion.toVHDL.std_logic_ports = True

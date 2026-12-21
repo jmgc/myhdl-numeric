@@ -19,13 +19,87 @@
 
 """ Module with the bitarray class """
 
-from myhdl._intbv import intbv
-
 from copy import copy
 import warnings
 
 
+def _isNumeric(obj):
+    """True for the numeric types (bitarray, uintba, sintba, sfixba),
+    False for intbv and modbv."""
+    return isinstance(obj, bitarray) and not obj._intbv_compat  # any bit vector
+
+
+def _isNumericType(cls):
+    """The same test for a class."""
+    return issubclass(cls, bitarray) and not cls._intbv_compat  # any bit vector
+
+
+def _isIntbv(obj):
+    """True for intbv and modbv."""
+    # looked up on the type, not the object: a Signal forwards attribute
+    # lookup to its value, so the instance form would take Signal(intbv)
+    # for an intbv
+    return bool(getattr(type(obj), '_intbv_compat', False))
+
+
+def _signedOperand(value):
+    """An operand as the numeric operators combine it.
+
+    A plain bitarray gives a copy of its raw bits; any other numeric value
+    gives its signed view, value.signed()."""
+    if type(value) is bitarray:
+        return copy(value)
+    return value.signed()
+
+
+def _refuseNumberCompare(self, other):
+    """Raise TypeError when a plain bitarray is compared with a number.
+
+    Raw bits have no numeric value: comparing them with an int, a bool, an
+    intbv or a modbv must say which reading (unsigned or signed) is meant."""
+    if type(self) is bitarray and (isinstance(other, int) or _isIntbv(other)):
+        raise TypeError("a bitarray (raw bits) does not compare with %s: "
+                        "compare its .unsigned() or .signed()"
+                        % type(other).__name__)
+
+
+def _rawBitsOperandError(symbol):
+    """The TypeError for an arithmetic or bitwise operation on raw bits."""
+    return TypeError("unsupported operand for %s: a bitarray (raw bits) has "
+                     "no numeric value: use its .unsigned() or .signed()"
+                     % symbol)
+
+
+def _rawBitsBinary(symbol):
+    """A binary operator a plain bitarray does not have.
+
+    Raw bits raise TypeError with the .unsigned()/.signed() advice; the
+    subclasses that inherit the operator return NotImplemented, as
+    before. Python has already tried the other operand's reflected
+    operator when this one is reached on a plain bitarray, so raising
+    hides no supported combination."""
+    def method(self, other, *args):
+        if type(self) is bitarray:
+            raise _rawBitsOperandError(symbol)
+        return NotImplemented
+    return method
+
+
+def _rawBitsCompare(symbol):
+    """An ordering a plain bitarray does not have (see _rawBitsBinary)."""
+    def method(self, other):
+        if type(self) is bitarray:
+            raise TypeError("'%s': a bitarray (raw bits) has no order: "
+                            "compare its .unsigned() or .signed()" % symbol)
+        return NotImplemented
+    return method
+
+
 class bitarray:
+
+    # True only for intbv, which becomes a subclass of bitarray (see
+    # _isNumeric).
+    _intbv_compat = False
 
     def __init__(self, *args, **kwargs):
         value, high, low = self._get_arguments(*args, **kwargs)
@@ -39,7 +113,11 @@ class bitarray:
             elif high - low != 1:
                 raise TypeError("Initialisation with a bool must have a size of 1")
 
-        if isinstance(value, int):
+        # intbv and modbv; looked up on the type, so that a Signal (which
+        # delegates attribute lookup to its value) is not taken for one
+        if _isIntbv(value):
+            self._from_int(int(value), len(value), 0)
+        elif isinstance(value, int):
             if value == 0:
                 self._zero(value, high, low)
             else:
@@ -49,9 +127,7 @@ class bitarray:
                 self._from_string(value, high, low)
             else:
                 self._zero(value, high, low)
-        elif isinstance(value, intbv):
-            self._from_int(int(value), len(value), 0)
-        elif isinstance(value, bitarray):
+        elif _isNumeric(value):
             if value._val == 0:
                 self._zero(value, high, low)
             else:
@@ -78,7 +154,7 @@ class bitarray:
 
         i = -1
         for i, arg in enumerate(args):
-            if i > 0 and isinstance(arg, bitarray):
+            if i > 0 and _isNumeric(arg):
                 value_format = arg
                 break
             if i == 0:
@@ -91,7 +167,7 @@ class bitarray:
                 raise TypeError("Too much positional arguments")
         else:
             if value_format is None:
-                if isinstance(value, bitarray):
+                if _isNumeric(value):
                     value_format = value
         length = len(args)
         if length != (i + 1):
@@ -114,7 +190,7 @@ class bitarray:
         return (value, high, low)
 
     def _zero(self, val, high, low):
-        if isinstance(val, bitarray):
+        if _isNumeric(val):
             if (high is None) and (low is None):
                 self._high = val.high
                 self._low = val.low
@@ -224,7 +300,9 @@ class bitarray:
             self._low = int(low)
             self._high = length + self._low
         elif (low is None):
-            if hasattr(high, 'high') and hasattr(high, 'low'):
+            # an intbv has high and low too, but is taken as int(high)
+            if hasattr(high, 'high') and hasattr(high, 'low') and \
+                    not _isIntbv(high):
                 self._high = high.high
                 self._low = high.low
             else:
@@ -409,10 +487,10 @@ class bitarray:
                                  "{0}, {1}, {2}, {3}".format(self._high,
                                                              i, j, self._low))
 
-            if not isinstance(val, bitarray):
+            if not _isNumeric(val):
                 if hasattr(val, 'val'):
                     tmp = val.val
-                    if isinstance(tmp, bitarray):
+                    if _isNumeric(tmp):
                         data = tmp
                     else:
                         data = bitarray(tmp, i - j, 0)
@@ -435,9 +513,11 @@ class bitarray:
             self._val |= ((value & mask) << (j - self._low))
         else:
             i = key.__index__()
-            if (val in (0, 1)) or (val is bool):
+            # a plain bitarray refuses to compare with an int
+            if (type(val) is not bitarray) and \
+                    ((val in (0, 1)) or (val is bool)):
                 val = bool(val)
-            elif isinstance(val, bitarray) and (len(val) == 1):
+            elif _isNumeric(val) and (len(val) == 1):
                 val = bool(val)
             else:
                 warnings.warn("bitarray[i] = v requires v in (0, 1), "
@@ -458,12 +538,16 @@ class bitarray:
     def _not_implemented_binary(self, arg):
         return NotImplemented
 
-    # integer-like methods
-    __add__ = __radd__ = __sub__ = __rsub__ = \
-        __mul__ = __rmul__ = __div__ = __rdiv__ = \
-        __truediv__ = __rtruediv__ = __floordiv__ = __rfloordiv__ = \
-        __mod__ = __rmod__ = __pow__ = __rpow__ = \
-        __rlshift__ = __rrshift__ = _not_implemented_binary
+    # integer-like methods: raw bits have none
+    __add__ = __radd__ = _rawBitsBinary('+')
+    __sub__ = __rsub__ = _rawBitsBinary('-')
+    __mul__ = __rmul__ = _rawBitsBinary('*')
+    __div__ = __rdiv__ = __truediv__ = __rtruediv__ = _rawBitsBinary('/')
+    __floordiv__ = __rfloordiv__ = _rawBitsBinary('//')
+    __mod__ = __rmod__ = _rawBitsBinary('%')
+    __pow__ = __rpow__ = _rawBitsBinary('**')
+    __rlshift__ = _rawBitsBinary('<<')
+    __rrshift__ = _rawBitsBinary('>>')
 
     def __lshift__(self, other):
         if isinstance(other, int):
@@ -484,54 +568,63 @@ class bitarray:
             return NotImplemented
 
     def __and__(self, other):
-        if isinstance(other, bitarray):
+        if _isNumeric(other):
             high = max(self._high, other.high)
             low = min(self._low, other.low)
             try:
-                left = self.signed().resize(high + 1, low)
+                left = _signedOperand(self).resize(high + 1, low)
                 result = type(self)(0, high, low)
-                right = type(self)(other.signed(), high + 1, low)
+                right = type(self)(_signedOperand(other), high + 1, low)
             except:
                 return NotImplemented
             result._val = left._val & right._val
             result._wrap()
             return result
+        elif type(self) is bitarray and \
+                (isinstance(other, int) or _isIntbv(other)):
+            raise _rawBitsOperandError('&')
         else:
             return NotImplemented
 
     __rand__ = __and__
 
     def __or__(self, other):
-        if isinstance(other, bitarray):
+        if _isNumeric(other):
             high = max(self._high, other.high)
             low = min(self._low, other.low)
             try:
-                left = self.signed().resize(high + 1, low)
+                left = _signedOperand(self).resize(high + 1, low)
                 result = type(self)(0, high, low)
-                right = type(self)(other.signed(), high + 1, low)
+                right = type(self)(_signedOperand(other), high + 1, low)
             except:
                 return NotImplemented
             result._val = left._val | right._val
             result._wrap()
             return result
+        elif type(self) is bitarray and \
+                (isinstance(other, int) or _isIntbv(other)):
+            raise _rawBitsOperandError('|')
         else:
             return NotImplemented
 
     __ror__ = __or__
 
     def __xor__(self, other):
-        if isinstance(other, bitarray):
+        if _isNumeric(other):
             high = max(self._high, other.high)
             low = min(self._low, other.low)
             try:
-                left = self.signed().resize(high + 1, low)
+                left = _signedOperand(self).resize(high + 1, low)
                 result = type(self)(0, high, low)
-                right = type(self)(other.signed(), high + 1, low)
+                right = type(self)(_signedOperand(other), high + 1, low)
             except:
                 return NotImplemented
             result._val = left._val ^ right._val
             result._wrap()
             return result
+        elif type(self) is bitarray and \
+                (isinstance(other, int) or _isIntbv(other)):
+            raise _rawBitsOperandError('^')
         else:
             return NotImplemented
 
@@ -568,7 +661,7 @@ class bitarray:
     def __ilshift__(self, other):
         if isinstance(other, int):
             value = other
-        elif isinstance(other, bitarray) and (other.low == 0):
+        elif _isNumeric(other) and (other.low == 0):
             value = other
         else:
             return NotImplemented
@@ -579,7 +672,7 @@ class bitarray:
     def __irshift__(self, other):
         if isinstance(other, int):
             value = other
-        elif isinstance(other, bitarray) and (other.low == 0):
+        elif _isNumeric(other) and (other.low == 0):
             value = other
         else:
             return NotImplemented
@@ -606,7 +699,8 @@ class bitarray:
 
     # comparisons
     def __eq__(self, other):
-        if isinstance(other, bitarray):
+        _refuseNumberCompare(self, other)
+        if _isNumeric(other):
             if (self._high == other.high) and \
                     (self._low == other.low):
                 return (self._val == other._val)
@@ -616,14 +710,18 @@ class bitarray:
             return NotImplemented
 
     def __ne__(self, other):
-        if isinstance(other, bitarray):
+        _refuseNumberCompare(self, other)
+        if _isNumeric(other):
             return (self._high != other.high) or \
                 (self._low != other.low) or \
                 (self._val != other._val)
         else:
             return NotImplemented
 
-    __lt__ = __le__ = __gt__ = __ge__ = _not_implemented_binary
+    __lt__ = _rawBitsCompare('<')
+    __le__ = _rawBitsCompare('<=')
+    __gt__ = _rawBitsCompare('>')
+    __ge__ = _rawBitsCompare('>=')
 
     # representation
     def __str__(self):
@@ -659,10 +757,14 @@ class bitarray:
             return format(self.__index__(), format_spec)
 
     def unsigned(self):
-        return copy(self)
+        # raw bits read as an unsigned number
+        from ._uintba import uintba
+        return uintba(self)
 
     def signed(self):
-        return copy(self)
+        # raw bits read as a two's complement number
+        from ._sintba import sintba
+        return sintba(self)
 
     def and_reduce(self):
         length = self._high - self._low
@@ -696,7 +798,10 @@ class bitarray:
         value = self
         if length == 1:
             value_format = args[0]
-            if isinstance(value_format, bitarray):
+            if _isIntbv(value_format):
+                raise TypeError("resize: an intbv is not a format: "
+                                "use uintba or sintba")
+            if _isNumeric(value_format):
                 high = value_format.high
                 low = value_format.low
             else:

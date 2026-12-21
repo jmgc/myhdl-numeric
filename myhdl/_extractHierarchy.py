@@ -29,7 +29,7 @@ import ast
 
 from . import ExtractHierarchyError, ToVerilogError, ToVHDLError
 from ._enum import EnumItemType
-from .numeric._bitarray import bitarray
+from .numeric._bitarray import _isNumeric
 from ._Signal import _Signal, _isListOfSigs
 from ._getcellvars import _getCellVars
 from ._misc import _isGenSeq, _check_instances, _get_instances
@@ -486,8 +486,8 @@ class _HierExtr:
                         sigdict[n] = v
                         if n in cellvars:
                             v._markUsed()
-                    elif isinstance(v, (int, float, bitarray,
-                                        EnumItemType)):
+                    elif (isinstance(v, (int, float, EnumItemType)) or
+                          _isNumeric(v)):
                         constdict[n] = _Constant(n, v)
                     elif _isListOfSigs(v):
                         m = _makeMemInfo(v)

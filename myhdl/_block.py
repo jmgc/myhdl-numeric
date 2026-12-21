@@ -34,7 +34,7 @@ from ._getcellvars import _getCellVars
 from ._resolverefs import _resolveRefs
 from ._Signal import _Signal, _isListOfSigs
 from ._simulator import _simulator
-from .numeric._bitarray import bitarray
+from .numeric._bitarray import _isNumeric
 from weakref import WeakValueDictionary
 
 
@@ -491,8 +491,8 @@ class _Block:
                 self.sigdict[n] = v
                 if n in usedsigdict or id(v) in liftedused:
                     v._markUsed()
-            elif isinstance(v, (int, float, bitarray,
-                                EnumItemType)):
+            elif (isinstance(v, (int, float, EnumItemType)) or
+                  _isNumeric(v)):
                 self.constdict[n] = _Constant(n, v)
             elif _isListOfSigs(v):
                 m = _makeMemInfo(v)

@@ -20,7 +20,7 @@
 #  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
 from __future__ import absolute_import, division
-from ._bitarray import bitarray
+from ._bitarray import bitarray, _isNumeric, _isIntbv, _signedOperand
 from ._sintba import sintba
 
 from .._enum import enum
@@ -165,7 +165,7 @@ class sfixba(bitarray):
                             raise TypeError("Math type in an improper position")
                     else:
                         raise TypeError("Format type in an improper position")
-                elif isinstance(arg, bitarray):
+                elif _isNumeric(arg):
                     if i == 1:
                         value_format = arg
                     else:
@@ -183,9 +183,9 @@ class sfixba(bitarray):
                 else:
                     raise TypeError("Too much positional arguments")
 
-        if isinstance(value, bitarray):
+        if _isNumeric(value):
             if not value.is_signed:
-                value = value.signed()
+                value = _signedOperand(value)
             if value_format is None:
                 value_format = value
 
@@ -277,7 +277,7 @@ class sfixba(bitarray):
                 self._zero(value, high, low)
         elif isinstance(value, intbv):
             self._from_int(int(value), len(value), 0)
-        elif isinstance(value, bitarray):
+        elif _isNumeric(value):
             if value._val == 0:
                 self._zero(value, high, low)
             else:
@@ -679,7 +679,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -698,7 +698,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -711,7 +711,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -730,7 +730,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -743,7 +743,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -762,7 +762,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -775,7 +775,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -805,7 +805,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -818,7 +818,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -833,7 +833,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -846,7 +846,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -909,7 +909,7 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
@@ -990,9 +990,9 @@ class sfixba(bitarray):
     __rxor__ = __xor__
 
     def __iadd__(self, other):
-        if isinstance(other, bitarray) and \
+        if _isNumeric(other) and \
                 self.is_signed and not other.is_signed:
-            other = other.signed()
+            other = _signedOperand(other)
         result = self + other
         if not self.is_signed:
             result = result.unsigned()
@@ -1002,9 +1002,9 @@ class sfixba(bitarray):
         return self
 
     def __isub__(self, other):
-        if isinstance(other, bitarray) and \
+        if _isNumeric(other) and \
                 self.is_signed and not other.is_signed:
-            other = other.signed()
+            other = _signedOperand(other)
         result = self - other
         if not self.is_signed:
             result = result.unsigned()
@@ -1014,9 +1014,9 @@ class sfixba(bitarray):
         return self
 
     def __imul__(self, other):
-        if isinstance(other, bitarray) and \
+        if _isNumeric(other) and \
                 self.is_signed and not other.is_signed:
-            other = other.signed()
+            other = _signedOperand(other)
         result = self * other
         if not self.is_signed:
             result = result.unsigned()
@@ -1026,9 +1026,9 @@ class sfixba(bitarray):
         return self
 
     def __ifloordiv__(self, other):
-        if isinstance(other, bitarray) and \
+        if _isNumeric(other) and \
                 self.is_signed and not other.is_signed:
-            other = other.signed()
+            other = _signedOperand(other)
         result = self // other
         if not self.is_signed:
             result = result.unsigned()
@@ -1038,9 +1038,9 @@ class sfixba(bitarray):
         return self
 
     def __imod__(self, other):
-        if isinstance(other, bitarray) and \
+        if _isNumeric(other) and \
                 self.is_signed and not other.is_signed:
-            other = other.signed()
+            other = _signedOperand(other)
         result = self % other
         if not self.is_signed:
             result = result.unsigned()
@@ -1109,18 +1109,21 @@ class sfixba(bitarray):
         val = self._abs()
         bits = 3
         if self._low < 0:
+            # the fraction digits, and the bits that complete the last
             delta = -self._low % bits
-
+            dec = -self._low // bits
             if delta > 0:
                 delta = bits - delta
-                dec = 1 + (-self._low // bits)
+                dec += 1
 
             value = val << delta
-            msg = format(value, 'o')
+            # at least the fraction digits, with their leading zeros
+            msg = format(value, '0%do' % dec)
             dec = len(msg) - dec
             msg = msg[:dec] + '.' + msg[dec:]
         else:
-            value = self._val << self._low
+            # the magnitude: the sign is returned apart
+            value = val << self._low
             msg = format(value, 'o')
         if self._val < 0:
             return "-", msg
@@ -1215,7 +1218,7 @@ class sfixba(bitarray):
             value = type(self)(other)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = type(self)(other, maths=self)
         else:
             return NotImplemented
@@ -1232,7 +1235,7 @@ class sfixba(bitarray):
             value = type(self)(other)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = type(self)(other, maths=self)
         else:
             return NotImplemented
@@ -1249,7 +1252,7 @@ class sfixba(bitarray):
             value = type(self)(other)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = type(self)(other, maths=self)
         else:
             return NotImplemented
@@ -1266,7 +1269,7 @@ class sfixba(bitarray):
             value = type(self)(other)
         elif isinstance(other, sfixba):
             value = other
-        elif isinstance(other, bitarray):
+        elif _isNumeric(other):
             value = type(self)(other, maths=self)
         else:
             return NotImplemented
@@ -1312,6 +1315,9 @@ class sfixba(bitarray):
         value = self
         if length == 1:
             value_format = args[0]
+            if _isIntbv(value_format):
+                raise TypeError("resize: an intbv is not a format: "
+                                "use uintba or sintba")
             high = value_format.high
             low = value_format.low
             maths = value_format

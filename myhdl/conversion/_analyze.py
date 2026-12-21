@@ -53,7 +53,7 @@ from .._util import _isTupleOfInts, _flatten, _makeAST, _isTupleOfFloats, _isTup
 from .._resolverefs import _AttrRefTransformer
 from ..numeric._conversion import numeric_functions_dict, \
     numeric_attributes_dict
-from ..numeric._bitarray import bitarray
+from ..numeric._bitarray import bitarray, _isNumeric, _isIntbv
 
 
 
@@ -656,9 +656,9 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         if isinstance(op, ast.Not):
             node.obj = bool()
         elif isinstance(op, (ast.UAdd, ast.USub, ast.Invert)) and \
-                not (isinstance(node.obj, bitarray) or
+                not (_isNumeric(node.obj) or
                      (isinstance(node.obj, _Signal) and
-                      isinstance(node.obj._init, bitarray))):
+                      _isNumeric(node.obj._init))):
             node.obj = int(-1)
 
     def visit_Attribute(self, node):
@@ -706,8 +706,16 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                 node.obj = obj.max
             elif node.attr == 'signed':
                 node.obj = intbv.signed
-        if isinstance(obj, bitarray) or \
-                (isinstance(obj, _Signal) and isinstance(obj._init, bitarray)):
+        # a plain bitarray (raw bits, e.g. a concat result) reads its bits
+        # as a signed or unsigned number
+        if type(obj) is bitarray or \
+                (isinstance(obj, _Signal) and type(obj._init) is bitarray):
+            if node.attr == 'signed':
+                node.obj = bitarray.signed
+            elif node.attr == 'unsigned':
+                node.obj = bitarray.unsigned
+        if _isNumeric(obj) or \
+                (isinstance(obj, _Signal) and _isNumeric(obj._init)):
             if node.attr in numeric_attributes_dict:
                 node.obj = getattr(obj, node.attr)
             elif node.attr in numeric_functions_dict.values():
@@ -874,8 +882,10 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
             node.obj = float(-1.0)
         elif f is delay:
             node.obj = delay(0)
-        elif f == intbv.signed:
+        elif f == intbv.signed or f is bitarray.signed:
             node.obj = int(-1)
+        elif f is bitarray.unsigned:
+            node.obj = int(0)
         elif f is print:
             argsAreInputs = False
             if hasattr(node, 'keywords'):
@@ -944,11 +954,43 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
             for arg in node.args:
                 self.visit(arg)
 
+    def _refuseBitsNumberCompare(self, node, left, right):
+        """A plain bitarray (raw bits, e.g. a concat result) compared with
+        an int, bool, intbv or modbv (==, !=, <, <=, >, >=, in, not in) is
+        refused, as in simulation."""
+        def init(n):
+            obj = getattr(n, 'obj', None)
+            if isinstance(obj, _Signal):
+                return obj._init
+            return obj
+
+        def isBits(obj):
+            return type(obj) is bitarray
+
+        def isNumber(obj):
+            return isinstance(obj, int) or _isIntbv(obj)
+
+        l = init(left)
+        if isinstance(right, (ast.Tuple, ast.List)):
+            # 'in' and 'not in' compare with each element
+            rs = [init(e) for e in right.elts]
+        else:
+            r = init(right)
+            rs = list(r) if isinstance(r, (tuple, list)) else [r]
+        if any((isBits(l) and isNumber(r)) or (isNumber(l) and isBits(r))
+               for r in rs):
+            self.raiseError(node, _error.NotSupported,
+                            "comparing a bitarray (raw bits) with a number: "
+                            "compare its .unsigned() or .signed()")
+
     def visit_Compare(self, node):
         node.obj = bool()
         for n in [node.left] + node.comparators:
             self.visit(n)
         op, arg = node.ops[0], node.comparators[0]
+        if isinstance(op, (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt,
+                           ast.GtE, ast.In, ast.NotIn)):
+            self._refuseBitsNumberCompare(node, node.left, arg)
         # node.expr.target = self.getObj(arg)
         # arg.target = self.getObj(node.expr)
         # detect specialized case for the test
@@ -1089,7 +1131,7 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
             obj = obj._init
         if isinstance(obj, intbv):
             return obj.max - obj.min
-        elif isinstance(obj, bitarray):
+        elif _isNumeric(obj):
             return 1 << len(obj)
         elif isinstance(obj, EnumItemType):
             return len(obj._type)

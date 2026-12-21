@@ -31,7 +31,7 @@ from copy import copy, deepcopy
 from ._simulator import _simulator as sim
 from ._intbv import intbv
 from ._bin import bin
-from .numeric._bitarray import bitarray
+from .numeric._bitarray import bitarray, _isNumeric
 
 # from myhdl._enum import EnumItemType
 
@@ -157,7 +157,7 @@ class _Signal:
                 self._printVcd = self._printVcdVec
             else:
                 self._printVcd = self._printVcdHex
-        elif isinstance(val, bitarray):
+        elif _isNumeric(val):
             self._type = type(val)
             try:
                 self._min = val.min
@@ -348,6 +348,9 @@ class _Signal:
     def _setNextBool(self, val):
         if isinstance(val, intbv):
             val = val._val
+        elif type(val) is bitarray:
+            # raw bits (e.g. a concat result): their unsigned value
+            val = int(val)
         if val not in (0, 1):
             raise ValueError("Expected boolean value, got %s (%s)" % (repr(val), type(val)))
         self._next = val
@@ -355,6 +358,9 @@ class _Signal:
     def _setNextInt(self, val):
         if isinstance(val, intbv):
             val = val._val
+        elif type(val) is bitarray:
+            # raw bits (e.g. a concat result): their unsigned value
+            val = int(val)
         elif not isinstance(val, (int, intbv)):
             raise TypeError("Expected int or intbv, got %s" % type(val))
         self._next = val
@@ -362,6 +368,19 @@ class _Signal:
     def _setNextIntbv(self, val):
         if isinstance(val, intbv):
             val = val._val
+        elif _isNumeric(val):
+            # imported here: the numeric modules import intbv
+            from .numeric._sintba import sintba
+            from .numeric._uintba import uintba
+            from .numeric._sfixba import sfixba
+            if isinstance(val, sfixba):
+                raise TypeError("Expected int or intbv, got %s" %
+                                type(val).__name__)
+            # uintba is a sintba subclass: only a signed one keeps its sign
+            if isinstance(val, sintba) and not isinstance(val, uintba):
+                val = val._val
+            else:
+                val = int(val)
         elif not isinstance(val, int):
             raise TypeError("Expected int or intbv, got %s" % type(val))
         self._next._val = val

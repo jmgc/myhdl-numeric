@@ -75,7 +75,7 @@ from ..conversion._analyze import _analyzeSigs, _analyzeMems, \
 from ..conversion._misc import _error, _kind, _context, \
     _ConversionMixin, _Label, _genUniqueSuffix, _isConstant
 from ..conversion._toVHDLPackage import _package
-from ..numeric._bitarray import bitarray
+from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
 from ..numeric._conversion import numeric_types, numeric_functions_dict, \
     numeric_attributes_dict
 from ..numeric._sfixba import sfixba, fixmath
@@ -1097,10 +1097,9 @@ class vhd_signal:
 
     def _read_concat(self):
         sig = self.signal
-        if sig._is_bitarray:
-            ini = uintba(sig._initval, sig._nrbits)
-        else:
-            ini = intbv(sig._initval)[sig._nrbits:]
+        ini = bitarray(sig._initval, sig._nrbits, 0)
+        # a ConcatSignal holds raw bits (std_logic_vector, inferVhdlObj of
+        # a bitarray): numeric sources and constants are cast to it
         hi = sig._nrbits
         for a in sig._args:
             if isinstance(a, bool):
@@ -1130,10 +1129,15 @@ class vhd_signal:
                 if named:
                     target_slice = vhd_slice(hi, lo)
                     source = a._name
+                    src_vhd = inferVhdlObj(a)
+                    if isinstance(src_vhd, (vhd_unsigned, vhd_signed)):
+                        source = "std_logic_vector(%s)" % source
+                    elif isinstance(src_vhd, vhd_sfixed):
+                        source = "to_slv(%s)" % source
                     source_slice = None
                 else:
                     target_slice = vhd_slice(hi, lo)
-                    source = vhd_unsigned(w).literal(ini[hi:lo])
+                    source = vhd_vector(w).literal(ini[hi:lo])
                     source_slice = None
             hi = lo
             self.signal_conversion.append(vhd_assign(target,
@@ -2681,14 +2685,16 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         pre, suf = "", ""
         if isinstance(vhd, vhd_nat):
             if type(ori) is vhd_vector:
-                self.raiseError(node, _error.InconsistentType, f"Vector cannot be converted to natural")
+                # raw bits read as unsigned, as int() does in simulation
+                pre, suf = "to_integer(unsigned(", "))"
             elif not isinstance(ori, vhd_int):
                 pre, suf = "to_integer(", ")"
         elif isinstance(vhd, vhd_int):
             if isinstance(ori, vhd_enum):
                 pre, suf = f"{ori.toStr(False)}'pos(", ")"
             elif type(ori) is vhd_vector:
-                self.raiseError(node, _error.InconsistentType, f"Vector cannot be converted to integer")
+                # raw bits read as unsigned, as int() does in simulation
+                pre, suf = "to_integer(unsigned(", "))"
             elif not isinstance(ori, vhd_int):
                 pre, suf = "to_integer(", ")"
         elif isinstance(vhd, vhd_real):
@@ -2955,7 +2961,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
     def inferShiftOpCast(self, node, left, right, op):
         if isinstance(left.vhd, vhd_sfixed):
             vhd_sfixed.inferShiftOpCast(node, left, right, op)
-        if isinstance(left.vhd, vhd_vector):
+        # raw bits (a plain bitarray) are not widened before the shift
+        if isinstance(left.vhd, vhd_vector) and \
+                not getattr(node, 'rawBits', False):
             vhd_vector.inferShiftOpCast(node, left, right, op)
         pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
         return pre, suf
@@ -3271,13 +3279,28 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             self.visit(arg)
             self.write(post)
             return
-        elif f == intbv.signed:  # note equality comparison
-            # this call comes from a getattr
+        elif f == intbv.signed or f is bitarray.signed:
+            # note equality comparison; this call comes from a getattr
             arg = fn.value
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             opening, closing = '', ''
-            if isinstance(arg.vhd, vhd_unsigned):
+            # a plain bitarray may be a std_logic_vector: cast it as well
+            if isinstance(arg.vhd, vhd_unsigned) or \
+                    (f is bitarray.signed and type(arg.vhd) is vhd_vector):
                 opening, closing = "signed(", ")"
+            self.write(pre)
+            self.write(opening)
+            self.visit(arg)
+            self.write(closing)
+            self.write(suf)
+            return
+        elif f is bitarray.unsigned:
+            # this call comes from a getattr on a plain bitarray
+            arg = fn.value
+            pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
+            opening, closing = '', ''
+            if isinstance(arg.vhd, vhd_signed) or type(arg.vhd) is vhd_vector:
+                opening, closing = "unsigned(", ")"
             self.write(pre)
             self.write(opening)
             self.visit(arg)
@@ -4529,6 +4552,16 @@ def _symbolicFixedLiteral(value, size):
     return "to_sfixed(%s, %s, %s)" % (text, vhdl(size[0]), vhdl(size[1]))
 
 
+def _isRawBits(node):
+    """True when an expression node holds raw bits: a plain bitarray
+    (a concat result, a ConcatSignal, or a variable or signal of that
+    type), not a numeric type nor an intbv."""
+    obj = getattr(node, 'obj', None)
+    if isinstance(obj, _Signal):
+        obj = obj._init
+    return type(obj) is bitarray
+
+
 class vhd_type:
     def __init__(self, size=0):
         self._name = ''
@@ -5521,8 +5554,8 @@ def inferVhdlClass(obj):
             vhd = vhd_signed
         else:
             vhd = vhd_unsigned
-    elif (isinstance(obj, _Signal) and issubclass(obj._type, bitarray)) or \
-            isinstance(obj, bitarray):
+    elif (isinstance(obj, _Signal) and _isNumericType(obj._type)) or \
+            _isNumeric(obj):
         if isinstance(obj, _Signal):
             if isinstance(obj, _TristateSignal):
                 obj = obj._orival
@@ -5536,7 +5569,7 @@ def inferVhdlClass(obj):
             vhd = vhd_signed
         elif isinstance(obj, sfixba):
             vhd = vhd_sfixed
-        elif isinstance(obj, bitarray):
+        elif _isNumeric(obj):
             vhd = vhd_vector
     elif (isinstance(obj, _Signal) and obj._type is bool) or \
             isinstance(obj, bool):
@@ -5704,6 +5737,9 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
                     a.vhd = vhd_unsigned(a.vhd.size)
                 elif isinstance(a.vhd, vhd_sfixed):
                     a.vhd = vhd_unsigned(a.vhd.size[0] - a.vhd.size[1] + 1)
+                elif type(a.vhd) is vhd_vector:
+                    # raw bits (std_logic_vector), e.g. a ConcatSignal
+                    a.vhd = vhd_unsigned(a.vhd.size)
                 s += a.vhd.size
             node.vhd = vhd_unsigned(s)
         elif f is bool:
@@ -5724,9 +5760,12 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
             node.vhd = vhd_int()
         elif f is now:
             node.vhd = vhd_nat()
-        elif f == intbv.signed:  # note equality comparison
-            # this comes from a getattr
+        elif f == intbv.signed or f is bitarray.signed:
+            # note equality comparison; this comes from a getattr
             node.vhd = vhd_signed(fn.value.vhd.size)
+        elif f is bitarray.unsigned:
+            # this comes from a getattr on a plain bitarray
+            node.vhd = vhd_unsigned(fn.value.vhd.size)
         elif hasattr(node, 'tree'):
             v = _AnnotateTypesVisitor(node.tree)
             v.visit(node.tree)
@@ -6074,6 +6113,12 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
             self.inferBinOpType(node)
 
     def inferShiftType(self, node):
+        if _isRawBits(node.left):
+            # raw bits shift within their own width, as in simulation:
+            # shift the unsigned view, then cast the result to the target
+            node.rawBits = True
+            if not isinstance(node.left.vhd, vhd_unsigned):
+                node.left.vhd = vhd_unsigned(node.left.vhd.size)
         node.left.vhd.trunc = True
         node.vhd = copy(node.left.vhd)
         node.right.vhd = vhd_nat()
