@@ -20,7 +20,7 @@
 - Every new file starts with the project's LGPL header, as `myhdl/_intbv.py` does.
 - `myhdl/conversion/_verify.py.bak_20261217`, `setup.py` and the untracked bench outputs under `myhdl/test/conversion/general/` are not part of this work: never stage them.
 - Tasks 7–10: the library creates no `intbv` or `modbv` except from one the user made: the results of `intbv`'s and `modbv`'s own methods. Every pytest summary stays as in the baseline (no new failures). Generated HDL may change only for tests that use `concat` or `ConcatSignal`. Each task lists those files in its commit message.
-- `concat` results are raw bits: `bitarray(value, width)` (user decision, 2026-12-21). `bitarray.signed()` returns `sintba(self)` and `bitarray.unsigned()` returns `uintba(self)`, so `concat(...).signed()` reads the top bit as the sign, as `intbv.signed()` does. Arithmetic needs `uintba(concat(...))` or `sintba(concat(...))`. An unsized non-negative `int` as the first `concat` argument takes `max(1, value.bit_length())` bits. An unsized negative `int` there raises `TypeError("concat: an unsized negative first argument has no width")`.
+- `concat` results are raw bits: `bitarray(value, width)` (user decision, 2026-12-21). `bitarray.signed()` returns `sintba(self)` and `bitarray.unsigned()` returns `uintba(self)`, so `concat(...).signed()` reads the top bit as the sign, as `intbv.signed()` does. Arithmetic needs `uintba(concat(...))` or `sintba(concat(...))` (or `.unsigned()`/`.signed()`); comparisons with numbers are refused and shifts stay within the width (later decisions, listed under Task 8). An unsized non-negative `int` as the first `concat` argument takes `max(1, value.bit_length())` bits. An unsized negative `int` there raises `TypeError("concat: an unsized negative first argument has no width")`.
 - Work on branch `intbv-bitarray-base`, created from `verilog-numeric` (commit `1490886e`), which holds the Verilog numeric-conversion work.
 
 ## Review Focus
@@ -282,14 +282,14 @@ s3 = Signal(intbv(0, min=-8, max=8)); s3.next = sintba(-3, 4); assert s3._next =
   - `concat(base, *args)` returns `type(base)(val, width, 0)` for a numeric `base`, as now.
   - Otherwise it returns `bitarray(val, width)`, where `width = basewidth + sum of arg widths`, with the unsized-`int` rule from Global Constraints.
 
-- [ ] **Step 1: Write the failing tests** `test_concat_returns_uintba`:
+- [ ] **Step 1: Write the failing tests** `test_concat_returns_bitarray`:
 
 ```python
 a = intbv(5)[8:]; u = uintba(5, 8)
-assert repr(concat(a, u)) == 'uintba(0x505, high=16)'
-assert repr(concat(True, False, '1')) == 'uintba(0x5, high=3)'
-assert repr(concat(Signal(intbv(5)[4:]), True)) == 'uintba(0xb, high=5)'
-assert repr(concat(5, True)) == 'uintba(0xb, high=4)'   # 5 takes 3 bits
+assert repr(concat(a, u)) == "bitarray('0000010100000101', high=16, low=0)"
+assert repr(concat(True, False, '1')) == "bitarray('101', high=3, low=0)"
+assert repr(concat(Signal(intbv(5)[4:]), True)) == "bitarray('01011', high=5, low=0)"
+assert repr(concat(5, True)) == "bitarray('1011', high=4, low=0)"   # 5 takes 3 bits
 # concat(-1, True) raises TypeError("concat: an unsized negative first argument has no width")
 ```
 
@@ -298,6 +298,11 @@ assert repr(concat(5, True)) == 'uintba(0xb, high=4)'   # 5 takes 3 bits
 - [ ] **Step 3: Implement** the two `return intbv(...)` lines as the Interfaces block says.
 - [ ] **Step 4: Run `test/core`, the library tests, and the snapshot** into `/tmp/hdl-task8`. Expected: tests pass. Every `SUMMARY` equals the baseline's. In `diff -r /tmp/hdl-baseline /tmp/hdl-task8`, every changed file belongs to a test whose source uses `concat`. Check with `grep -l concat` on the test sources, and list those files in the commit message.
 - Also (user decision): `bitarray.signed()` returns `sintba(self)` and `bitarray.unsigned()` returns `uintba(self)`; the converters treat `.signed()`/`.unsigned()` on a `bitarray` as a bit reinterpretation (VHDL `signed(...)`/`unsigned(...)`, Verilog `$signed`/`$unsigned`). Tests that do arithmetic directly on a `concat` result are rewritten to `uintba(concat(...))` and listed in the commit message.
+- Later decisions (built after this task; see the ledger):
+  - Comparing raw bits (a plain `bitarray`) with an `int`, `bool`, `intbv` or `modbv` raises `TypeError` advising `.unsigned()`/`.signed()`, in either operand order: `==` and `!=` (USER DECISION, Ruling 13), then `<`, `<=`, `>`, `>=`, `in`, `not in` (final review). The analyzer raises `ConversionError` for the same comparisons. Arithmetic operators on raw bits, and `&`, `|`, `^` with those types, raise `TypeError` with the same advice.
+  - `int()` of raw bits converts in VHDL as `to_integer(unsigned(...))`.
+  - Shifts on raw bits keep the numeric library's in-width wrap (`concat(a, True) << 1` loses its top bit, unlike `intbv`); the VHDL converter shifts the unsigned view at the operand's width instead of widening first (USER DECISION after the final review). Verilog already matched.
+  - `Signal(bool).next` and `Signal(int).next` accept raw bits by their unsigned value (Ruling 14).
 - [ ] **Step 5: Commit**: "concat: return bitarray, not intbv".
 
 ---
@@ -309,24 +314,24 @@ assert repr(concat(5, True)) == 'uintba(0xb, high=4)'   # 5 takes 3 bits
 - Test: `myhdl/test/core/test_ShadowSignal.py` (existing; add tests)
 
 **Interfaces:**
-- Produces: a `ConcatSignal` value is `uintba(value, nrbits)` whatever its arguments, including only `bool` signals and strings. The `_is_bitarray` slot and its branches go away.
+- Produces: a `ConcatSignal` value is `bitarray(value, nrbits, 0)` (raw bits, as `concat` returns; Ruling 11, confirmed by the user) whatever its arguments, including only `bool` signals and strings. The `_is_bitarray` slot and its branches go away. In VHDL a `ConcatSignal` is a `std_logic_vector`; the converters cast it where a numeric operand is needed (`.signed()`/`.unsigned()`, `int()`, a `concat` argument, a shift).
 
-- [ ] **Step 1: Write the failing test** `test_concat_signal_of_bools_is_uintba`:
+- [ ] **Step 1: Write the failing tests** `test_concat_signal_of_bools_is_bitarray`:
 
 ```python
 a, b = Signal(True), Signal(False)
 c = ConcatSignal(a, b, '1')
-assert c._type is uintba and repr(c.val) == 'uintba(0x5, high=3)'
+assert c._type is bitarray and repr(c.val) == "bitarray('101', high=3, low=0)"
 ```
 
   Also check that a `ConcatSignal` of an `intbv` signal and a `bool` signal still updates its bits when the sources change: run a short `Simulation` and assert the value after one delta cycle.
 - [ ] **Step 2: Run it.** Expected: FAIL (`_type is intbv`).
 - [ ] **Step 3: Implement.**
-  - `ini` and `newval` are always `uintba(..., nrbits)`.
+  - `ini` and `newval` are always `bitarray(..., nrbits, 0)`.
   - In `genfunc`, assign `newval[hi:lo] = int(a[w:])` for signals whose value is an `intbv`, as the current branch does with `a[w:]`.
-  - `toVHDL` and `toVerilog` read bits from `uintba(self._initval, self._nrbits)`. Check that `bin(ini[hi:lo], w)` gives the same text as before: `ini[hi:lo]` is now a `uintba`, so pass `int(ini[hi:lo])` if it doesn't.
+  - `toVHDL` and `toVerilog` read bits from `bitarray(self._initval, self._nrbits, 0)`. Check that `bin(ini[hi:lo], w)` gives the same text as before: `ini[hi:lo]` is now a `bitarray`, so pass `int(ini[hi:lo])` if it doesn't.
 - [ ] **Step 4: Run the tests and the snapshot** into `/tmp/hdl-task9`. Expected: as Task 8, Step 4, with `ConcatSignal` in place of `concat`.
-- [ ] **Step 5: Commit**: "ConcatSignal: always uintba".
+- [ ] **Step 5: Commit**: "ConcatSignal: always bitarray".
 
 ---
 
