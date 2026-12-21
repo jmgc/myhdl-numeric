@@ -2570,7 +2570,14 @@ def _convertGens(architecture, vfile):
         if isinstance(tree, _UserVhdlCode):
             blockBuf.write(str(tree))
             continue
-        tree.constdict = constdict
+        # an always_seq's reset registers are variables of its process,
+        # not constants of the architecture
+        varreg_names = {v[0] for v in getattr(tree, 'varregs', None) or ()}
+        if varreg_names:
+            tree.constdict = {k: v for k, v in constdict.items()
+                              if k not in varreg_names}
+        else:
+            tree.constdict = constdict
         tree.timescale = architecture.timescale
         tree.verbose_vhdl = architecture.verbose_vhdl
         for n in tree.constdict:
@@ -6271,6 +6278,10 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
             upper = self.getVal(node.slice.upper)
         if node.value.vhd.from_intbv and not isinstance(node.ctx, ast.Store):
             node.vhd = vhd_unsigned(lower - upper)
+        elif issubclass(t, vhd_sfixed) and isinstance(node.ctx, ast.Store) \
+                and node.slice.lower is None and node.slice.upper is None:
+            # f[:] = x assigns the value in f's own format, as in Python
+            node.vhd = copy(node.value.vhd)
         else:
             if issubclass(t, vhd_sfixed):
                 node.vhd = t((lower - upper - 1, 0))

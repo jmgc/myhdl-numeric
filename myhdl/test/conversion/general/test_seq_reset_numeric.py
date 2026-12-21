@@ -1,5 +1,6 @@
 """always_seq with a reset converts the reset values of numeric signals
-and variables (uintba, sintba, sfixba, bitarray)."""
+(uintba, sintba, sfixba, bitarray) and of block-level variables that it
+updates in place (reset registers)."""
 
 import pytest
 
@@ -65,3 +66,57 @@ def bench_seq_reset():
 
 def test_seq_reset_numeric_verify():
     assert bench_seq_reset().verify_convert() == 0
+
+
+@block
+def var_reset(clk, reset, f_out, s_out):
+    # block-level variables updated in place: reset registers
+    f = sfixba(0.75, 2, -4)
+    s = sintba(-3, 4)
+
+    @always_seq(clk.posedge, reset=reset)
+    def logic():
+        f[:] = (f + sfixba(0.125, f)).resize(f)
+        s[:] = s + 1
+        f_out.next = f
+        s_out.next = s
+
+    return logic
+
+
+@block
+def bench_var_reset():
+    clk = Signal(bool(0))
+    reset = ResetSignal(1, active=1, isasync=False)
+    f_out = Signal(sfixba(0, 2, -4))
+    s_out = Signal(sintba(0, 4))
+
+    dut = var_reset(clk, reset, f_out, s_out)
+
+    @instance
+    def clock():
+        while True:
+            yield delay(10)
+            clk.next = not clk
+
+    @instance
+    def stimulus():
+        for i in range(8):
+            if i == 4:
+                reset.next = 0
+            yield clk.negedge
+            print(int(reset), f_out, int(s_out))
+        raise StopSimulation()
+
+    return dut, clock, stimulus
+
+
+def test_var_reset_values_in_simulation(capsys):
+    bench_var_reset().run_sim(quiet=1)
+    rows = capsys.readouterr().out.splitlines()
+    # first cycle after reset: the declared values (0.75, -3) plus one step
+    assert rows[4].split() == ['0', '00.1110', '-2']
+
+
+def test_var_reset_verify():
+    assert bench_var_reset().verify_convert() == 0

@@ -18,6 +18,7 @@
 #  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
 """ Module with the always_seq decorator. """
+from copy import copy
 from types import FunctionType
 
 from . import AlwaysError
@@ -120,7 +121,9 @@ class _AlwaysSeq(_Always):
             if isinstance(reg, _Signal):
                 sigregs.append(reg)
             elif isinstance(reg, (intbv, bitarray)):
-                varregs.append((n, reg, int(reg)))
+                # a typed copy: int() would round an sfixba, and the
+                # converters write the reset value from the type
+                varregs.append((n, reg, copy(reg)))
             else:
                 assert _isListOfSigs(reg)
                 for e in reg:
@@ -132,9 +135,8 @@ class _AlwaysSeq(_Always):
 
     def reset_vars(self):
         for v in self.varregs:
-            # only intbv's for now
             _, reg, init = v
-            reg._val = init
+            reg._val = init._val
 
     def genfunc_reset(self):
         senslist = self.senslist
