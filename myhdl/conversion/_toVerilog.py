@@ -2719,11 +2719,14 @@ def _convertInitVal(reg, init):
     if isinstance(reg, _Signal):
         tipe = reg._type
     else:
-        assert isinstance(reg, intbv)
-        tipe = intbv
+        assert isinstance(reg, bitarray)
+        tipe = type(reg)
     if tipe is bool:
         v = '1' if init else '0'
-    elif tipe is intbv:
+    elif _isNumericType(tipe):
+        # the reset value's bits, sized to the register
+        v = _intRepr(init)
+    elif issubclass(tipe, intbv):
         init = int(init)  # int representation
         v = "%s" % init if init is not None else "'bz"
     else:
