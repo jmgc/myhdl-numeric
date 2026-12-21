@@ -3820,7 +3820,8 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                             s = node.vhd.literal(obj)
                         else:
                             self.raiseError(node, _error.UnsupportedType, "int cannot be represented")
-            elif isinstance(node.vhdOri, (vhd_boolean, vhd_std_logic, vhd_real, vhd_vector)):
+            elif isinstance(node.vhdOri, (vhd_boolean, vhd_std_logic, vhd_real,
+                                          vhd_vector, vhd_sfixed)):
                 pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
                 if n in constdict:
                     if not check_correct_identifier(n):
