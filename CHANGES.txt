@@ -1,3 +1,53 @@
+Unreleased: intbv derives from bitarray
+---------------------------------------
+
+Migration notes. The library no longer creates intbv values itself; the
+numeric types (uintba, sintba, sfixba) and raw bits (bitarray) take their
+place.
+
+* intbv, and with it modbv, is a subclass of the numeric bitarray class.
+  isinstance(x, bitarray) is now True for an intbv. intbv keeps its own
+  arithmetic, bounds and slicing.
+
+* intbv refuses the numeric-only methods it inherits: resize, swap,
+  unsigned, internal, and_reduce, or_reduce and xor_reduce raise TypeError
+  ("use uintba or sintba"). intbv.signed() is unchanged. A numeric resize()
+  refuses an intbv as the format argument (TypeError).
+
+* intbv(value) accepts a numeric value: a uintba or a bitarray gives
+  min=0, max=2**len(value); a sintba gives the signed range of its width.
+  intbv(sfixba) raises TypeError.
+
+* A Signal of intbv accepts uintba, sintba and bitarray values (their
+  value, checked against the bounds as an int); an sfixba raises TypeError.
+  A Signal of bool or int accepts raw bits (a bitarray) by their unsigned
+  value.
+
+* concat() returns a bitarray (raw bits), not an intbv, unless its first
+  argument is a uintba, sintba or sfixba (then the result has that type).
+  A ConcatSignal's value is always a bitarray. In VHDL, raw bits are a
+  std_logic_vector, not unsigned: user vhdl_code, and instances that expect
+  an unsigned port, must cast them.
+
+* concat() with an unsized non-negative int first argument gives it
+  max(1, value.bit_length()) bits; an unsized negative int first argument
+  raises TypeError. A sized negative intbv first argument contributes its
+  two's complement bits.
+
+* Raw bits have no numeric value:
+  - .unsigned() and .signed() read the same bits as a uintba or a sintba
+    (a cast in the converted code). Use them for arithmetic and comparisons.
+  - int() gives the unsigned value (to_integer(unsigned(...)) in VHDL).
+  - Arithmetic raises TypeError, as do &, | and ^ with an int, bool, intbv
+    or modbv; the message advises .unsigned()/.signed().
+  - ==, !=, <, <=, >, >=, in and not in with an int, bool, intbv or modbv
+    raise TypeError; the converters raise ConversionError.
+  - << and >> by an int shift within the width of the bits: bits shifted
+    out are lost and the result is not widened, unlike intbv. The VHDL and
+    Verilog converters do the same.
+
+* Cosimulation assigns 0 (an int) for a value that is not hex, z or x.
+
 Release 0.9.0 11-Jul-2015 
 -------------------------
 
