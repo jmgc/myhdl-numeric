@@ -91,6 +91,17 @@ place.
 * A list of signals inside an elaborated @block converts to a memory (the
   conversion lost it: "Object type is not supported in this context").
 
+* A block-level uintba, sintba or sfixba that an always_seq updates in place
+  (a reset register) resets to its declared value: an sfixba came back
+  rounded to an int in simulation and in Verilog, and VHDL declared these
+  registers as constants.
+
+* toVHDL: an enum with one_hot or one_cold encoding declares the
+  enum_encoding attribute (ghdl rejected the output).
+
+* The examples in example/manual run under Python 3 with @block and the
+  numeric types, as the manual shows them.
+
 Release 0.9.0 11-Jul-2015 
 -------------------------
 
