@@ -4,7 +4,7 @@
 
 **Goal:** Make `intbv` (and with it `modbv`) a subclass of the numeric `bitarray`, with no change in how any existing design simulates or converts. Then stop the library from creating `intbv` values itself. Both are steps toward deprecating `intbv` and `modbv`.
 
-**Architecture:** Tasks 1–6 change the class hierarchy without changing behaviour. Tasks 7–10 change behaviour on purpose: `concat`, `ConcatSignal` and `Cosimulation` produce numeric values instead of `intbv`. Throughout, `intbv` keeps its own arithmetic, bounds and slicing; it only gains `bitarray` as its base class. Before the base class changes, every place that uses `isinstance(x, bitarray)` to mean "a numeric type" switches to a predicate, `_isNumeric(x)`, that excludes `intbv`. Behaviour is pinned twice: by characterization tests of mixed `intbv`/numeric operations, and by a snapshot of every HDL file the conversion suites generate, which must be byte-identical (apart from header dates) after the change.
+**Architecture:** Tasks 1–6 change the class hierarchy without changing behaviour. Tasks 7–10 change behaviour on purpose: `concat` and `ConcatSignal` produce `bitarray` (raw bits) and `Cosimulation` numeric values instead of `intbv`. Throughout, `intbv` keeps its own arithmetic, bounds and slicing; it only gains `bitarray` as its base class. Before the base class changes, every place that uses `isinstance(x, bitarray)` to mean "a numeric type" switches to a predicate, `_isNumeric(x)`, that excludes `intbv`. Behaviour is pinned twice: by characterization tests of mixed `intbv`/numeric operations, and by a snapshot of every HDL file the conversion suites generate, which must be byte-identical (apart from header dates) after the change.
 
 **Tech Stack:** Python 3.13, pytest (+ pytest-xdist only for `test/core`), iverilog/vvp, ghdl.
 
@@ -20,7 +20,7 @@
 - Every new file starts with the project's LGPL header, as `myhdl/_intbv.py` does.
 - `myhdl/conversion/_verify.py.bak_20261217`, `setup.py` and the untracked bench outputs under `myhdl/test/conversion/general/` are not part of this work: never stage them.
 - Tasks 7–10: the library creates no `intbv` or `modbv` except from one the user made: the results of `intbv`'s and `modbv`'s own methods. Every pytest summary stays as in the baseline (no new failures). Generated HDL may change only for tests that use `concat` or `ConcatSignal`. Each task lists those files in its commit message.
-- Unsigned results are `uintba(value, width)`. An unsized non-negative `int` as the first `concat` argument takes `max(1, value.bit_length())` bits. An unsized negative `int` there raises `TypeError("concat: an unsized negative first argument has no width")`.
+- `concat` results are raw bits: `bitarray(value, width)` (user decision, 2026-12-21). `bitarray.signed()` returns `sintba(self)` and `bitarray.unsigned()` returns `uintba(self)`, so `concat(...).signed()` reads the top bit as the sign, as `intbv.signed()` does. Arithmetic needs `uintba(concat(...))` or `sintba(concat(...))`. An unsized non-negative `int` as the first `concat` argument takes `max(1, value.bit_length())` bits. An unsized negative `int` there raises `TypeError("concat: an unsized negative first argument has no width")`.
 - Work on branch `intbv-bitarray-base`, created from `verilog-numeric` (commit `1490886e`), which holds the Verilog numeric-conversion work.
 
 ## Review Focus
@@ -270,7 +270,7 @@ s3 = Signal(intbv(0, min=-8, max=8)); s3.next = sintba(-3, 4); assert s3._next =
 
 ---
 
-### Task 8: `concat` returns numeric values
+### Task 8: `concat` returns `bitarray`
 
 **Files:**
 - Modify: `myhdl/_concat.py`
@@ -280,7 +280,7 @@ s3 = Signal(intbv(0, min=-8, max=8)); s3.next = sintba(-3, 4); assert s3._next =
 - Consumes: Task 7 (assigning the result to an `intbv` signal works).
 - Produces:
   - `concat(base, *args)` returns `type(base)(val, width, 0)` for a numeric `base`, as now.
-  - Otherwise it returns `uintba(val, width)`, where `width = basewidth + sum of arg widths`, with the unsized-`int` rule from Global Constraints.
+  - Otherwise it returns `bitarray(val, width)`, where `width = basewidth + sum of arg widths`, with the unsized-`int` rule from Global Constraints.
 
 - [ ] **Step 1: Write the failing tests** `test_concat_returns_uintba`:
 
@@ -297,11 +297,12 @@ assert repr(concat(5, True)) == 'uintba(0xb, high=4)'   # 5 takes 3 bits
 - [ ] **Step 2: Run them.** Expected: FAIL (an `intbv` is returned).
 - [ ] **Step 3: Implement** the two `return intbv(...)` lines as the Interfaces block says.
 - [ ] **Step 4: Run `test/core`, the library tests, and the snapshot** into `/tmp/hdl-task8`. Expected: tests pass. Every `SUMMARY` equals the baseline's. In `diff -r /tmp/hdl-baseline /tmp/hdl-task8`, every changed file belongs to a test whose source uses `concat`. Check with `grep -l concat` on the test sources, and list those files in the commit message.
-- [ ] **Step 5: Commit**: "concat: return uintba, not intbv".
+- Also (user decision): `bitarray.signed()` returns `sintba(self)` and `bitarray.unsigned()` returns `uintba(self)`; the converters treat `.signed()`/`.unsigned()` on a `bitarray` as a bit reinterpretation (VHDL `signed(...)`/`unsigned(...)`, Verilog `$signed`/`$unsigned`). Tests that do arithmetic directly on a `concat` result are rewritten to `uintba(concat(...))` and listed in the commit message.
+- [ ] **Step 5: Commit**: "concat: return bitarray, not intbv".
 
 ---
 
-### Task 9: `ConcatSignal` is always `uintba`
+### Task 9: `ConcatSignal` is always `bitarray`
 
 **Files:**
 - Modify: `myhdl/_ShadowSignal.py` (`ConcatSignal.__init__`, `genfunc`, `toVHDL`, `toVerilog`)
@@ -357,7 +358,7 @@ assert c._type is uintba and repr(c.val) == 'uintba(0x5, high=3)'
   - numeric-only methods blocked on `intbv` (Task 5);
   - `intbv(numeric)` (Task 6);
   - `intbv` signals accept numeric values (Task 7);
-  - `concat` and `ConcatSignal` give `uintba` (Tasks 8–9).
+  - `concat` and `ConcatSignal` give `bitarray` (Tasks 8–9).
 
 ---
 
