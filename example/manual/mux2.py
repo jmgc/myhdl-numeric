@@ -1,15 +1,19 @@
-from myhdl import Signal, Simulation, delay, always_comb
+from random import randrange
 
+from myhdl import block, Signal, delay, always_comb, instance, uintba
+
+
+@block
 def Mux(z, a, b, sel):
-    
+
     """ Multiplexer.
-    
+
     z -- mux output
     a, b -- data inputs
     sel -- control input: select a if asserted, otherwise b
-    
+
     """
-    
+
     @always_comb
     def muxLogic():
         if sel == 1:
@@ -19,24 +23,32 @@ def Mux(z, a, b, sel):
 
     return muxLogic
 
-from random import randrange
 
-z, a, b, sel = [Signal(0) for i in range(4)]
-
-mux_1 = Mux(z, a, b, sel)
-
+@block
 def test():
-    print "z a b sel"
-    for i in range(8):
-        a.next, b.next, sel.next = randrange(8), randrange(8), randrange(2)
-        yield delay(10)
-        print "%s %s %s %s" % (z, a, b, sel)
 
-test_1 = test()
+    # Once we've created some signals...
+    z, a, b = [Signal(uintba(0, 8)) for i in range(3)]
+    sel = Signal(bool(0))
+
+    # ...the multiplexer can be instantiated as follows
+    mux_1 = Mux(z, a, b, sel)
+
+    @instance
+    def stimulus():
+        print("z a b sel")
+        for i in range(8):
+            a.next, b.next, sel.next = randrange(8), randrange(8), randrange(2)
+            yield delay(10)
+            print("%s %s %s %s" % (int(z), int(a), int(b), int(sel)))
+
+    return mux_1, stimulus
+
 
 def main():
-    sim = Simulation(mux_1, test_1)
-    sim.run()    
-    
+    test_1 = test()
+    test_1.run_sim()
+
+
 if __name__ == '__main__':
     main()

@@ -1,32 +1,38 @@
-from myhdl import Signal, delay, always, now, Simulation
+from myhdl import block, Signal, delay, always, now
 
+
+@block
 def ClkDriver(clk):
 
     halfPeriod = delay(10)
 
     @always(halfPeriod)
-    def driveClk():
+    def drive_clk():
         clk.next = not clk
 
-    return driveClk
+    return drive_clk
 
 
+@block
 def HelloWorld(clk):
-    
+
     @always(clk.posedge)
-    def sayHello():
-        print "%s Hello World!" % now()
+    def say_hello():
+        print("%s Hello World!" % now())
 
-    return sayHello
+    return say_hello
 
 
+@block
+def Greeting():
 
-def main():
     clk = Signal(0)
+
     clkdriver_inst = ClkDriver(clk)
     hello_inst = HelloWorld(clk)
-    sim = Simulation(clkdriver_inst, hello_inst)
-    sim.run(50)
 
-if __name__ == '__main__':
-    main()
+    return clkdriver_inst, hello_inst
+
+
+inst = Greeting()
+inst.run_sim(50)

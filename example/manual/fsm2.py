@@ -1,12 +1,15 @@
-from myhdl import *
+from myhdl import (block, always, instance, delay, enum, Signal,
+                   StopSimulation)
 
 # SEARCH, CONFIRM, SYNC = range(3)
 ACTIVE_LOW = 0
 FRAME_SIZE = 8
 t_State = enum('SEARCH', 'CONFIRM', 'SYNC')
 
+
+@block
 def FramerCtrl(SOF, state, syncFlag, clk, reset_n):
-    
+
     """ Framing control FSM.
 
     SOF -- start-of-frame output bit
@@ -14,50 +17,50 @@ def FramerCtrl(SOF, state, syncFlag, clk, reset_n):
     syncFlag -- sync pattern found indication input
     clk -- clock input
     reset_n -- active low reset
-    
+
     """
-    
-    index = Signal(0) # position in frame
+
+    index = Signal(0)  # position in frame
 
     @instance
     def FSM():
         while 1:
-            yield posedge(clk), negedge(reset_n)
-            
+            yield clk.posedge, reset_n.negedge
+
             if reset_n == ACTIVE_LOW:
                 SOF.next = 0
                 index.next = 0
                 state.next = t_State.SEARCH
-                
+
             else:
                 index.next = (index + 1) % FRAME_SIZE
                 SOF.next = 0
-                
+
                 if state == t_State.SEARCH:
                     index.next = 1
                     if syncFlag:
                         state.next = t_State.CONFIRM
-                        
+
                 elif state == t_State.CONFIRM:
                     if index == 0:
                         if syncFlag:
                             state.next = t_State.SYNC
                         else:
                             state.next = t_State.SEARCH
-                            
+
                 elif state == t_State.SYNC:
                     if index == 0:
                         if not syncFlag:
                             state.next = t_State.SEARCH
                     SOF.next = (index == FRAME_SIZE-1)
-                    
+
                 else:
                     raise ValueError("Undefined state")
 
-    # FSM_1 = FSM()
     return FSM
 
 
+@block
 def testbench():
 
     SOF = Signal(bool(0))
@@ -65,7 +68,7 @@ def testbench():
     clk = Signal(bool(0))
     reset_n = Signal(bool(1))
     state = Signal(t_State.SEARCH)
-            
+
     framectrl = FramerCtrl(SOF, state, syncFlag, clk, reset_n)
 
     @instance
@@ -85,15 +88,16 @@ def testbench():
             for i in range(n-1):
                 yield clk.posedge
         raise StopSimulation
-        
+
     return framectrl, clkgen, stimulus
 
 
 def main():
-    traceSignals.name = "fsm2"
-    tb_fsm = traceSignals(testbench)
-    sim = Simulation(tb_fsm)
-    sim.run()
+    tb_fsm = testbench()
+    tb_fsm.config_sim(trace=True, name="fsm2")
+    tb_fsm.run_sim()
+    tb_fsm.quit_sim()
+
 
 if __name__ == '__main__':
     main()

@@ -1,12 +1,12 @@
 import sys
 import traceback
 
-from myhdl import *
+from myhdl import always, delay, join, Signal, Simulation, StopSimulation
 
 class Error(Exception):
     pass
 
-def fifo(dout, din, re, we, empty, full, clk, maxFilling=sys.maxint):
+def fifo(dout, din, re, we, empty, full, clk, maxFilling=sys.maxsize):
     
     """ Synchronous fifo model based on a list.
     
@@ -39,7 +39,7 @@ def fifo(dout, din, re, we, empty, full, clk, maxFilling=sys.maxint):
     return access
 
         
-def fifo2(dout, din, re, we, empty, full, clk, maxFilling=sys.maxint):
+def fifo2(dout, din, re, we, empty, full, clk, maxFilling=sys.maxsize):
     
     """ Synchronous fifo model based on a list.
 
@@ -67,19 +67,17 @@ def fifo2(dout, din, re, we, empty, full, clk, maxFilling=sys.maxint):
             try:
                 dout.next = memory.pop()
             except IndexError:
-                raise Error, "Underflow -- Read from empty fifo"
+                raise Error("Underflow -- Read from empty fifo")
         filling = len(memory)
         empty.next = (filling == 0)
         full.next = (filling == maxFilling)
         if filling > maxFilling:
-            raise Error, "Overflow -- Max filling %s exceeded" % maxFilling
+            raise Error("Overflow -- Max filling %s exceeded" % maxFilling)
 
     return access
 
 
 dout, din, re, we, empty, full, clk = args = [Signal(0) for i in range(7)]
-
-dut = fifo2(dout, din, re, we, empty, full, clk, maxFilling=3)
 
 def clkGen():
     while 1:
@@ -102,7 +100,7 @@ def write(data):
     we.next = 0
 
 def report():
-    print "dout: %s empty: %s full: %s" % (hex(dout), empty, full)
+    print("dout: %s empty: %s full: %s" % (hex(dout), empty, full))
     
 def test():
     yield write(0x55)
@@ -127,15 +125,13 @@ def test():
     raise StopSimulation
 
     
-sim = Simulation(clkGen(), test(), dut)
-    
 def main():
+    dut = fifo2(dout, din, re, we, empty, full, clk, maxFilling=3)
+    sim = Simulation(clkGen(), test(), dut)
     try:
         sim.run()
     except:
         traceback.print_exc()
-    
+
 if __name__ == '__main__':
     main()
-           
- 

@@ -38,6 +38,7 @@ Template
 
 Combinatorial logic is described with a code pattern as follows::
 
+   @block
    def top(<parameters>):
        ...
        @always_comb
@@ -58,42 +59,14 @@ to all inputs, and that executes the function whenever an input changes.
 Example
 -------
 
-The following is an example of a combinatorial multiplexer
-
-
-.. testcode:: comb1
-
-   from myhdl import Signal, Simulation, delay, always_comb
-
-   def Mux(z, a, b, sel):
-       """ Multiplexer.
-
-       z -- mux output
-       a, b -- data inputs
-       sel -- control input: select a if asserted, otherwise b
-
-       """
-       
-       @always_comb
-       def muxLogic():
-           if sel == 1:
-               z.next = a
-           else:
-               z.next = b
-
-       return muxLogic
-
-   # Once we've created some signals...
-   z, a, b = [Signal(uintba(0, 8)) for i in range(3)]
-   sel = Signal(bool(0))
-
-   # ...it can be instantiated as follows
-   mux_1 = Mux(z, a, b, sel)
-
-To verify it, we will simulate the logic with some random patterns. The
-``random`` module in Python's standard library comes in handy for such purposes.
-The function ``randrange(n)`` returns a random natural integer smaller than *n*.
-It is used in the test bench code to produce random input values
+The following is an example of a combinatorial multiplexer, together with a
+test bench that verifies it. A test bench is a block too: it instantiates the
+design under test, and returns it together with a generator that provides the
+stimulus. To verify the multiplexer, we simulate the logic with some random
+patterns. The ``random`` module in Python's standard library comes in handy for
+such purposes. The function ``randrange(n)`` returns a random natural integer
+smaller than *n*. It is used in the test bench code to produce random input
+values
 
 .. testcode:: comb1
    :hide:
@@ -104,16 +77,49 @@ It is used in the test bench code to produce random input values
 .. testcode:: comb1
 
    from random import randrange
+   from myhdl import block, Signal, delay, always_comb, instance, uintba
 
+   @block
+   def Mux(z, a, b, sel):
+       """ Multiplexer.
+
+       z -- mux output
+       a, b -- data inputs
+       sel -- control input: select a if asserted, otherwise b
+
+       """
+
+       @always_comb
+       def muxLogic():
+           if sel == 1:
+               z.next = a
+           else:
+               z.next = b
+
+       return muxLogic
+
+   @block
    def test():
-   
-       print("z a b sel")
-       for i in range(8):
-           a.next, b.next, sel.next = randrange(8), randrange(8), randrange(2)
-           yield delay(10)
-           print("%s %s %s %s" % (int(z), int(a), int(b), int(sel)))
+
+       # Once we've created some signals...
+       z, a, b = [Signal(uintba(0, 8)) for i in range(3)]
+       sel = Signal(bool(0))
+
+       # ...the multiplexer can be instantiated as follows
+       mux_1 = Mux(z, a, b, sel)
+
+       @instance
+       def stimulus():
+           print("z a b sel")
+           for i in range(8):
+               a.next, b.next, sel.next = randrange(8), randrange(8), randrange(2)
+               yield delay(10)
+               print("%s %s %s %s" % (int(z), int(a), int(b), int(sel)))
+
+       return mux_1, stimulus
+
    test_1 = test()
-   sim = Simulation(mux_1, test_1).run()   
+   test_1.run_sim()
 
 Because of the randomness, the simulation output varies between runs  [#]_. One
 particular run produced the following output
@@ -147,6 +153,7 @@ Sequential RTL models are sensitive to a clock edge. In addition, they may be
 sensitive to a reset signal.  The :func:`always_seq` decorator supports this
 model directly::
 
+   @block
    def top(<parameters>, clock, ..., reset, ...):
        ...
        @always_seq(clock.posedge, reset=reset)
@@ -182,6 +189,7 @@ asynchronous reset.
   
    ACTIVE_LOW, INACTIVE_HIGH = 0, 1
 
+   @block
    def Inc(count, enable, clock, reset, n):
 
        """ Incrementer with enable.
@@ -218,6 +226,7 @@ a small incrementer and a small number of patterns is a follows
 
    from random import randrange
 
+   @block
    def testbench():
        count = Signal(uintba(0, 4))
        enable, clock = [Signal(bool(0)) for i in range(2)]
@@ -254,7 +263,7 @@ a small incrementer and a small number of patterns is a follows
 
 
    tb = testbench()
-   Simulation(tb).run()
+   tb.run_sim()
 
 The simulation produces the following output
 
@@ -283,6 +292,7 @@ The template with the :func:`always_seq` decorator is convenient
 as it infers the reset functionality automatically. Alternatively,
 you can use a more explicit template as follows::
 
+    @block
     def top(<parameters>, clock, ..., reset, ...):
         ...
         @always(clock.posedge, reset.negedge)
@@ -361,6 +371,7 @@ coded as follows
    FRAME_SIZE = 8
    t_State = enum('SEARCH', 'CONFIRM', 'SYNC')
 
+   @block
    def FramerCtrl(SOF, state, syncFlag, clk, reset):
 
        """ Framing control FSM.
@@ -412,29 +423,32 @@ tool such as :program:`gtkwave`.
 
 .. % 
 
-The user interface of this feature consists of a single function,
-:func:`traceSignals`.  To explain how it works, recall that in MyHDL, an
-instance is created by assigning the result of a function call to an instance
-name. For example::
+The user interface of this feature is a single method of the block instance,
+:meth:`config_sim`.  To explain how it works, recall that in MyHDL, a
+block instance is created by assigning the result of a call of a block
+function to an instance name. For example::
 
    tb_fsm = testbench()
 
-To enable VCD tracing, the instance should be created as follows instead::
+To enable VCD tracing, call :meth:`config_sim` on the instance before running
+the simulation::
 
-   tb_fsm = traceSignals(testbench)
+   tb_fsm = testbench()
+   tb_fsm.config_sim(trace=True)
 
-Note that the first argument of :func:`traceSignals` consists of the uncalled
-function. By calling the function under its control, :func:`traceSignals`
-gathers information about the hierarchy and the signals to be traced. In
-addition to a function argument, :func:`traceSignals` accepts an arbitrary
-number of non-keyword and keyword arguments that will be passed to the function
-call.
+The method gathers information about the hierarchy and the signals to be
+traced from the block instance. By default, the VCD file is named after the
+top level block. Other keyword arguments, such as ``name``, are passed to the
+tracer: ``tb_fsm.config_sim(trace=True, name="fsm")`` writes the file
+:file:`fsm.vcd`. When the simulation is done, call :meth:`quit_sim` to close
+the file.
 
 A small test bench for our framing controller example, with signal tracing
 enabled, is shown below:
 
 .. testcode:: sm1
 
+   @block
    def testbench():
 
        SOF = Signal(bool(0))
@@ -466,9 +480,10 @@ enabled, is shown below:
            print(syncFlag, SOF, state)
        return framectrl, clkgen, stimulus, output_printer
 
-   tb_fsm = traceSignals(testbench)
-   sim = Simulation(tb_fsm)
-   sim.run()
+   tb_fsm = testbench()
+   tb_fsm.config_sim(trace=True)
+   tb_fsm.run_sim()
+   tb_fsm.quit_sim()
 
 .. testoutput:: sm1
    :hide:

@@ -1,13 +1,14 @@
-from myhdl import intbv, concat
+from myhdl import uintba, concat
 
-COSET = 0x55
+COSET = uintba(0x55, 8)
+
 
 def calculateHec(header):
-    """ Return hec for an ATM header, represented as an intbv.
+    """ Return hec for an ATM header, represented as a 32-bit uintba.
 
     The hec polynomial is 1 + x + x**2 + x**8.
     """
-    hec = intbv(0)
+    hec = uintba(0, 8)
     for bit in header[32:]:
         hec[8:] = concat(hec[7:2],
                          bit ^ hec[1] ^ hec[7],
@@ -17,14 +18,16 @@ def calculateHec(header):
     return hec ^ COSET
 
 
-headers = ( 0x00000000L,
-            0x01234567L,
-            0xbac6f4caL
+headers = (0x00000000,
+           0x01234567,
+           0xbac6f4ca
           )
+
 
 def main():
     for header in headers:
-        print hex(calculateHec(intbv(header)))
-        
+        print(hex(calculateHec(uintba(header, 32))))
+
+
 if __name__ == '__main__':
     main()

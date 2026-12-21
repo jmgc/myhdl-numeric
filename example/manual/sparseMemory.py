@@ -1,6 +1,6 @@
 import traceback
 
-from myhdl import *
+from myhdl import always, delay, Signal, Simulation, StopSimulation
 
 
 class Error(Exception):
@@ -58,14 +58,12 @@ def sparseMemory2(dout, din, addr, we, en, clk):
                 try:
                     dout.next = memory[addr.val]
                 except KeyError:
-                    raise Error, "Uninitialized address %s" % hex(addr)
+                    raise Error("Uninitialized address %s" % hex(addr))
 
     return access
 
 
 dout, din, addr, we, en, clk = args = [Signal(0) for i in range(6)]
-
-dut = sparseMemory2(*args)
 
 def clkGen():
     while 1:
@@ -97,38 +95,19 @@ def test():
     yield write(0x77, 0x77)
     yield write(0x111, 0x111)
     yield read(0x77)
-    print hex(dout)
+    print(hex(dout))
     yield read(0x55)
-    print hex(dout)
+    print(hex(dout))
     yield read(0x33)
     raise StopSimulation
 
-sim = Simulation(clkGen(), test(), dut)
-    
 def main():
+    dut = sparseMemory2(*args)
+    sim = Simulation(clkGen(), test(), dut)
     try:
         sim.run()
     except:
         traceback.print_exc()
-    
+
 if __name__ == '__main__':
     main()
-            
-    
-    
-
-    
-
-
-
-    
-
-
-
-
-    
-
-
-    
-    
-        

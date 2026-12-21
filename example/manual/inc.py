@@ -1,9 +1,13 @@
 from random import randrange
-from myhdl import *
+
+from myhdl import (block, always, always_seq, instance, delay, Signal,
+                   ResetSignal, StopSimulation, uintba)
 
 ACTIVE_LOW, INACTIVE_HIGH = 0, 1
 
-def Inc(count, enable, clock, reset):
+
+@block
+def inc(count, enable, clock, reset):
 
     """ Incrementer with enable.
 
@@ -11,26 +15,26 @@ def Inc(count, enable, clock, reset):
     enable -- control input, increment when 1
     clock -- clock input
     reset -- asynchronous reset input
-    n -- counter max value
 
     """
 
     @always_seq(clock.posedge, reset=reset)
-    def incLogic():
+    def logic():
         if enable:
             count.next = count + 1
 
-    return incLogic
+    return logic
 
 
+@block
 def testbench():
     m = 3
-    count = Signal(modbv(0)[m:])
+    count = Signal(uintba(0, m))
     enable = Signal(bool(0))
-    clock  = Signal(bool(0))
+    clock = Signal(bool(0))
     reset = ResetSignal(0, active=0, isasync=True)
 
-    inc_1 = Inc(count, enable, clock, reset)
+    inc_1 = inc(count, enable, clock, reset)
 
     HALF_PERIOD = delay(10)
 
@@ -55,37 +59,27 @@ def testbench():
         while 1:
             yield clock.posedge
             yield delay(1)
-            print(f"   {enable}      {count}")
+            print("   %s      %s" % (int(enable), int(count)))
 
     return clockGen, stimulus, inc_1, monitor
 
-tb = testbench()
 
 def main():
-    Simulation(tb).run()
+    tb = testbench()
+    tb.run_sim()
 
+    # conversion
+    m = 8
 
-# conversion
-m = 8
+    count = Signal(uintba(0, m))
+    enable = Signal(bool(0))
+    clock = Signal(bool(0))
+    reset = ResetSignal(0, active=0, isasync=True)
 
-count = Signal(modbv(0)[m:])
-enable = Signal(bool(0))
-clock  = Signal(bool(0))
-reset = ResetSignal(0, active=0, isasync=True)
-
-inc_inst = Inc(count, enable, clock, reset)
-inc_inst = toVerilog(Inc, count, enable, clock, reset)
-inc_inst = toVHDL(Inc, count, enable, clock, reset)
+    inc_inst = inc(count, enable, clock, reset)
+    inc_inst.convert(hdl='Verilog')
+    inc_inst.convert(hdl='VHDL')
 
 
 if __name__ == '__main__':
     main()
-
-
-
-
-
-
-
-
-

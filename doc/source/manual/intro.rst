@@ -16,22 +16,23 @@ example code can be found in the distribution directory under
 :file:`example/manual/`.  Here are the contents of a MyHDL simulation script
 called :file:`hello1.py`::
 
-   from myhdl import Signal, delay, always, now, Simulation
+   from myhdl import block, delay, always, now
 
+
+   @block
    def HelloWorld():
 
        interval = delay(10)
 
        @always(interval)
-       def sayHello():
+       def say_hello():
            print("%s Hello World!" % now())
 
-       return sayHello
+       return say_hello
 
 
    inst = HelloWorld()
-   sim = Simulation(inst)
-   sim.run(30)
+   inst.run_sim(30)
 
 When we run this simulation, we get the following output::
 
@@ -39,20 +40,20 @@ When we run this simulation, we get the following output::
    10 Hello World!
    20 Hello World!
    30 Hello World!
-   _SuspendSimulation: Simulated 30 timesteps
+   <class 'myhdl._SuspendSimulation'>: Simulated 30 timesteps
 
 The first line of the script imports a number of objects from the ``myhdl``
 package. In Python we can only use identifiers that are literally defined in the
 source file   [#]_.
 
-Then, we define a function called :func:`HelloWorld`. In MyHDL, hardware
-modules can be modeled using classic functions.  In particular, the parameter list
-is then used to define the interface. In this first example, the interface is empty.
+Then, we define a function called :func:`HelloWorld`. In MyHDL, a hardware
+module is modeled by a function decorated with :func:`block`. Its parameter
+list defines the interface. In this first example, the interface is empty.
 
 .. index:: single: decorator; always
 
 Inside the top level function we declare a local function called
-:func:`sayHello` that defines the desired behavior. This function is decorated
+:func:`say_hello` that defines the desired behavior. This function is decorated
 with an :func:`always` decorator that has a delay  object as its parameter.  The
 meaning is that the function will be executed whenever the specified delay
 interval has expired.
@@ -61,15 +62,14 @@ Behind the curtains, the :func:`always` decorator creates a Python *generator*
 and reuses the name of the decorated function for it. Generators are the
 fundamental objects in MyHDL, and we will say much more about them further on.
 
-Finally, the top level function returns the local generator. This is the
+Finally, the block function returns the local generator. This is the
 simplest case of the basic MyHDL code pattern to define the contents of a
 hardware module. We will describe the general case further on.
 
 In MyHDL, we create an *instance* of a hardware module by calling the
-corresponding function. In the example, variable ``inst`` refers to an instance
-of :func:`HelloWorld`.  To simulate the instance, we pass it as an argument to a
-:class:`Simulation` object constructor.  We then run the simulation for the
-desired amount of timesteps.
+corresponding block function. In the example, variable ``inst`` refers to an
+instance of :func:`HelloWorld`.  To simulate the instance, we call its
+:meth:`run_sim` method with the desired amount of timesteps.
 
 
 .. _intro-conc:
@@ -91,34 +91,44 @@ We will demonstrate signals and concurrency by extending and modifying our first
 example. We define two hardware modules, one that drives a clock signal, and one
 that is sensitive to a positive edge on a clock signal::
 
-   from myhdl import Signal, delay, always, now, Simulation
+   from myhdl import block, Signal, delay, always, now
 
 
+   @block
    def ClkDriver(clk):
 
        halfPeriod = delay(10)
 
        @always(halfPeriod)
-       def driveClk():
+       def drive_clk():
            clk.next = not clk
 
-       return driveClk
+       return drive_clk
 
 
+   @block
    def HelloWorld(clk):
 
        @always(clk.posedge)
-       def sayHello():
+       def say_hello():
            print("%s Hello World!" % now())
 
-       return sayHello
+       return say_hello
 
 
-   clk = Signal(0)
-   clkdriver_inst = ClkDriver(clk)
-   hello_inst = HelloWorld(clk)
-   sim = Simulation(clkdriver_inst, hello_inst)
-   sim.run(50)
+   @block
+   def Greeting():
+
+       clk = Signal(0)
+
+       clkdriver_inst = ClkDriver(clk)
+       hello_inst = HelloWorld(clk)
+
+       return clkdriver_inst, hello_inst
+
+
+   inst = Greeting()
+   inst.run_sim(50)
 
 .. index::
    single: VHDL; signal assignment
@@ -139,10 +149,11 @@ edge of the clock signal. This is specified by the ``posedge`` attribute of a
 signal. The edge specifier is the argument of the ``always`` decorator. As a
 result, the decorated function will be executed on every rising clock edge.
 
-The ``clk`` signal is constructed with an initial value ``0``. When creating an
-instance of each  hardware module, the same clock signal is passed as the
-argument. The result is that the instances are now connected through the clock
-signal. The :class:`Simulation` object is constructed with the two instances.
+The top level block :func:`Greeting` constructs the ``clk`` signal with an
+initial value ``0``. When creating an instance of each hardware module, the
+same clock signal is passed as the argument. The result is that the instances
+are now connected through the clock signal. :func:`Greeting` returns both
+instances, and simulating it simulates them together.
 
 When we run the simulation, we get::
 
@@ -150,7 +161,7 @@ When we run the simulation, we get::
    10 Hello World!
    30 Hello World!
    50 Hello World!
-   _SuspendSimulation: Simulated 50 timesteps
+   <class 'myhdl._SuspendSimulation'>: Simulated 50 timesteps
 
 
 .. _intro-hier:
@@ -164,22 +175,24 @@ reusable we will also want to use other objects as parameters. For example, we
 can change the clock generator function to make it more general and reusable, by
 making the clock period parametrizable, as follows::
 
-   from myhdl import Signal, delay, instance, always, now, Simulation
+   from myhdl import block, Signal, delay, instance, always, now
 
+
+   @block
    def ClkDriver(clk, period=20):
 
-       lowTime = int(period/2)
+       lowTime = int(period / 2)
        highTime = period - lowTime
 
        @instance
-       def driveClk():
+       def drive_clk():
            while True:
                yield delay(lowTime)
                clk.next = 1
                yield delay(highTime)
                clk.next = 0
 
-       return driveClk
+       return drive_clk
 
 In addition to the clock signal, the clock period is a parameter, with a default
 value of ``20``.
@@ -188,9 +201,9 @@ value of ``20``.
 
 As the low time of the clock may differ from the high time in case of an odd
 period, we cannot use the :func:`always` decorator with a single delay value
-anymore. Instead, the :func:`driveClk` function is now a generator function with
+anymore. Instead, the :func:`drive_clk` function is now a generator function with
 an explicit definition of the desired behavior. It is decorated with the
-:func:`instance` decorator.  You can see that :func:`driveClk` is a generator
+:func:`instance` decorator.  You can see that :func:`drive_clk` is a generator
 function because it contains ``yield`` statements.
 
 When a generator function is called, it returns a generator object. This is
@@ -209,43 +222,44 @@ in a ``while True`` loop.
 
 Similarly, we can define a general :func:`Hello` function as follows::
 
+   @block
    def Hello(clk, to="World!"):
 
        @always(clk.posedge)
-       def sayHello():
+       def say_hello():
            print("%s Hello %s" % (now(), to))
 
-       return sayHello
+       return say_hello
 
 .. index:: single: instance; defined
 
 We can create any number of instances by calling the functions with the
 appropriate parameters. Hierarchy can be modeled by defining the instances in a
-higher-level function, and returning them. This pattern can be repeated for an
+higher-level block, and returning them. This pattern can be repeated for an
 arbitrary number of hierarchical levels. Consequently, the general definition of
 a MyHDL instance is recursive: an instance is either a sequence of instances, or
 a generator.
 
 
-As an example, we will create a higher-level function with four instances of the
-lower-level functions, and simulate it::
+As an example, we will create a higher-level block with four instances of the
+lower-level blocks, and simulate it::
 
-   def greetings():
+   @block
+   def Greetings():
 
        clk1 = Signal(0)
        clk2 = Signal(0)
 
-       clkdriver_1 = ClkDriver(clk1) # positional and default association
-       clkdriver_2 = ClkDriver(clk=clk2, period=19) # named association 
-       hello_1 = Hello(clk=clk1) # named and default association
-       hello_2 = Hello(to="MyHDL", clk=clk2) # named association
+       clkdriver_1 = ClkDriver(clk1)  # positional and default association
+       clkdriver_2 = ClkDriver(clk=clk2, period=19)  # named association
+       hello_1 = Hello(clk=clk1)  # named and default association
+       hello_2 = Hello(to="MyHDL", clk=clk2)  # named association
 
        return clkdriver_1, clkdriver_2, hello_1, hello_2
 
 
-   inst = greetings()
-   sim = Simulation(inst)
-   sim.run(50)
+   inst = Greetings()
+   inst.run_sim(50)
 
 As in standard Python, positional or named parameter association can be used in
 instantiations, or a mix of both [#]_. All these styles are demonstrated in the
@@ -261,7 +275,7 @@ The simulation produces the following output::
    30 Hello World!
    47 Hello MyHDL
    50 Hello World!
-   _SuspendSimulation: Simulated 50 timesteps
+   <class 'myhdl._SuspendSimulation'>: Simulated 50 timesteps
 
 .. warning::
 
@@ -332,11 +346,12 @@ Here is an overview of what we have learned in this chapter:
 
 * MyHDL provides decorators that create useful generators from local functions.
 
-* Hardware structure and hierarchy is described with classic Python functions.
+* Hardware structure and hierarchy is described with Python functions
+  decorated with :func:`block`.
 
 * :class:`Signal` objects are used to communicate between concurrent generators.
 
-* A :class:`Simulation` object is used to simulate MyHDL models.
+* The :meth:`run_sim` method of a block instance simulates it.
 
 These concepts are sufficient to start modeling and simulating with MyHDL.
 

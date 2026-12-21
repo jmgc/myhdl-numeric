@@ -1,9 +1,12 @@
-from myhdl import *
-
 from random import randrange
 
+from myhdl import (block, always_comb, instance, delay, Signal, ConcatSignal,
+                   StopSimulation, uintba)
+
+
+@block
 def arbiter(grant_vector, request_vector):
-    
+
     @always_comb
     def logic():
         grant_vector.next = 0
@@ -15,6 +18,7 @@ def arbiter(grant_vector, request_vector):
     return logic
 
 
+@block
 def check():
 
     M = 8
@@ -23,7 +27,7 @@ def check():
 
     request_vector = ConcatSignal(*reversed(request_list))
 
-    grant_vector = Signal(intbv(0)[M:])
+    grant_vector = Signal(uintba(0, M))
 
     grant_list = [grant_vector(i) for i in range(M)]
 
@@ -38,19 +42,14 @@ def check():
             if 1 in request_list:
                 assert grant_list.index(1) == request_list.index(1)
                 assert grant_list.count(0) == M-1
-                #print bin(grant_vector, 8), bin(request_vector, 8)
         raise StopSimulation()
 
     return arb, stimulus
-        
-        
-
-sim = Simulation(check())
-sim.run()
-
-                 
 
 
+def main():
+    check().run_sim()
 
 
-    
+if __name__ == '__main__':
+    main()

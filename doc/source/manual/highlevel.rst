@@ -460,7 +460,7 @@ the doc string is omitted for brevity)::
                    try:
                        dout.next = memory[addr.val]
                    except KeyError:
-                       raise Error("Uninitialized address %s") % hex(addr)
+                       raise Error("Uninitialized address %s" % hex(addr))
 
        return access
 
@@ -473,7 +473,7 @@ access error is now reported as follows::
    Traceback (most recent call last):
    ...
      File "sparseMemory.py", line 61, in access
-       raise Error("Uninitialized address %s") % hex(addr)
+       raise Error("Uninitialized address %s" % hex(addr))
    Error: Uninitialized address 0x33
 
 
@@ -501,7 +501,7 @@ underflow and overflow errors::
            empty.next = (filling == 0)
            full.next = (filling == maxFilling)
            if filling > maxFilling:
-               raise Error("Overflow -- Max filling %s exceeded") % maxFilling
+               raise Error("Overflow -- Max filling %s exceeded" % maxFilling)
 
        return access
 
@@ -534,7 +534,7 @@ empty, the consumer should wait until an item is available. The queue can be
 modeled as an object with a :meth:`put(item)` and a :meth:`get` method, as
 follows::
 
-   from myhdl import *
+   from myhdl import block, instance, delay, now, Signal
 
    def trigger(event):
        event.next = not event
@@ -569,30 +569,31 @@ a concurrent "thread". As always in MyHDL, concurrency is modeled by Python
 generators. Producer and consumer will thus run independently, and we will
 monitor their operation through some print statements::
 
-   q = queue()
+   @block
+   def testbench():
 
-   def Producer(q):
-       yield delay(120)
-       for i in range(5):
-           print("%s: PUT item %s" % (now(), i))
-           q.put(i)
-           yield delay(max(5, 45 - 10*i))
+       q = queue()
 
-   def Consumer(q):
-       yield delay(100)
-       while 1:
-           print("%s: TRY to get item" % now())
-           yield q.get()
-           print("%s: GOT item %s" % (now(), q.item))
-           yield delay(30)
+       @instance
+       def Producer():
+           yield delay(120)
+           for i in range(5):
+               print("%s: PUT item %s" % (now(), i))
+               q.put(i)
+               yield delay(max(5, 45 - 10*i))
 
-   def main():
-       P = Producer(q)
-       C = Consumer(q)
-       return P, C 
+       @instance
+       def Consumer():
+           yield delay(100)
+           while 1:
+               print("%s: TRY to get item" % now())
+               yield q.get()
+               print("%s: GOT item %s" % (now(), q.item))
+               yield delay(30)
 
-   sim = Simulation(main())
-   sim.run()
+       return Producer, Consumer
+
+   testbench().run_sim()
 
 Note that the generator method :meth:`get` is called in a ``yield`` statement in
 the :func:`Consumer` function. The new generator will take over from

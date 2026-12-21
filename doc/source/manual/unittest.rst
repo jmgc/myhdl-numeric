@@ -140,9 +140,14 @@ the tests, we don't need an implementation of the Gray encoder, but we do need
 the interface of the design. We can specify this by a dummy implementation, as
 follows::
 
+   @block
    def bin2gray(B, G, width):
        ### NOT IMPLEMENTED YET! ###
-       yield None
+       @instance
+       def logic():
+           yield None
+
+       return logic
 
 For the first requirement, we will write a test bench that applies all
 consecutive input numbers, and compares the current output with the previous one
@@ -152,27 +157,33 @@ all Gray codes up to a certain order ``MAX_WIDTH``. ::
    def testSingleBitChange(self):
        """ Check that only one bit changes in successive codewords """
 
-       def test(B, G, width):
-           B.next = 0
-           yield delay(10)
-           for i in range(1, 2**width):
-               G_Z.next = G
-               B.next = i
+       @block
+       def bench(B, G, G_Z, width):
+           dut = bin2gray(B, G, width)
+
+           @instance
+           def check():
+               B.next = 0
                yield delay(10)
-               diffcode = bin(G ^ G_Z)
-               self.assertEqual(diffcode.count('1'), 1)
+               for i in range(1, 2**width):
+                   G_Z.next = G
+                   B.next = i
+                   yield delay(10)
+                   diffcode = bin(G ^ G_Z)
+                   self.assertEqual(diffcode.count('1'), 1)
+
+           return dut, check
 
        for width in range(1, MAX_WIDTH):
            B = Signal(uintba(0, width))
            G = Signal(uintba(0, width))
            G_Z = Signal(uintba(0, width))
-           dut = bin2gray(B, G, width)
-           check = test(B, G, width)
-           sim = Simulation(dut, check)
-           sim.run(quiet=1)
+           bench(B, G, G_Z, width).run_sim(quiet=1)
 
-Note how the actual check is performed by a ``self.assertEqual`` method, defined
-by the ``unittest.TestCase`` class.
+The test bench is a block that instantiates the design under test and the
+checker, and returns both. Calling :meth:`run_sim` on the block instance
+simulates it. Note how the actual check is performed by a ``self.assertEqual``
+method, defined by the ``unittest.TestCase`` class.
 
 Similarly, we write a test bench for the second requirement. Again, we simulate
 all numbers, and put the result in a list. The requirement implies that if we
@@ -181,23 +192,27 @@ sort the result list, we should get a range of numbers::
    def testUniqueCodeWords(self):
        """ Check that all codewords occur exactly once """
 
-       def test(B, G, width):
-           actual = []
-           for i in range(2**width):
-               B.next = i
-               yield delay(10)
-               actual.append(int(G))
-           actual.sort()
-           expected = range(2**width)
-           self.assertEqual(actual, expected)
+       @block
+       def bench(B, G, width):
+           dut = bin2gray(B, G, width)
+
+           @instance
+           def check():
+               actual = []
+               for i in range(2**width):
+                   B.next = i
+                   yield delay(10)
+                   actual.append(int(G))
+               actual.sort()
+               expected = list(range(2**width))
+               self.assertEqual(actual, expected)
+
+           return dut, check
 
        for width in range(1, MAX_WIDTH):
            B = Signal(uintba(0, width))
            G = Signal(uintba(0, width))
-           dut = bin2gray(B, G, width)
-           check = test(B, G, width)
-           sim = Simulation(dut, check)
-           sim.run(quiet=1)
+           bench(B, G, width).run_sim(quiet=1)
 
 
 .. _unittest-impl:
@@ -224,6 +239,7 @@ Let's run the test using the dummy Gray encoder shown earlier::
 As expected, this fails completely. Let us try an incorrect implementation, that
 puts the lsb of in the input on the output::
 
+   @block
    def bin2gray(B, G, width):
        ### INCORRECT - DEMO PURPOSE ONLY! ###
 
@@ -328,11 +344,18 @@ is as follows::
 
            Rn = []
 
-           def stimulus(B, G, n):
-               for i in range(2**n):
-                   B.next = i
-                   yield delay(10)
-                   Rn.append(bin(G, width=n))
+           @block
+           def bench(B, G, n):
+               dut = bin2gray(B, G, n)
+
+               @instance
+               def stimulus():
+                   for i in range(2**n):
+                       B.next = i
+                       yield delay(10)
+                       Rn.append(bin(G, width=n))
+
+               return dut, stimulus
 
            Ln = ['0', '1'] # n == 1
            for n in range(2, MAX_WIDTH):
@@ -340,10 +363,7 @@ is as follows::
                del Rn[:]
                B = Signal(uintba(0, n))
                G = Signal(uintba(0, n))
-               dut = bin2gray(B, G, n)
-               stim = stimulus(B, G, n)
-               sim = Simulation(dut, stim)
-               sim.run(quiet=1)
+               bench(B, G, n).run_sim(quiet=1)
                self.assertEqual(Ln, Rn)
 
 As it happens, our implementation is apparently an original Gray code::

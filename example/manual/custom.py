@@ -1,52 +1,41 @@
-from myhdl import *
+from myhdl import block, always, Signal, uintba
 
-def inc_comb(nextCount, count, n):
+
+@block
+def inc_comb(next_count, count, n):
 
     @always(count)
     def logic():
         # do nothing here
         pass
 
-    nextCount.driven = "wire"
+    next_count.driven = "wire"
 
     return logic
 
+
 inc_comb.verilog_code =\
 """
-assign $nextCount = ($count + 1) % $n;
+assign $next_count = ($count + 1) % $n;
 """
 
 inc_comb.vhdl_code =\
 """
-$nextCount <= ($count + 1) mod $n;
+$next_count <= ($count + 1) mod $n;
 """
-
-
 
 
 def main():
     m = 8
     n = 2 ** m
-    count = Signal(intbv(0)[m:])
-    nextCount = Signal(intbv(0)[m:])
-    toVerilog(inc_comb, nextCount, count, n)
-    toVHDL(inc_comb, nextCount, count, n)
+    next_count = Signal(uintba(0, m))
+    count = Signal(uintba(0, m))
 
-        
+    inc_comb_inst = inc_comb(next_count, count, n)
+
+    inc_comb_inst.convert(hdl='Verilog')
+    inc_comb_inst.convert(hdl='VHDL')
+
+
 if __name__ == '__main__':
     main()
-
-
-            
-            
-
-    
-
-    
-        
-
-
-                
-
-        
-
