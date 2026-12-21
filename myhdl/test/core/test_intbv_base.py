@@ -85,10 +85,17 @@ def test_intbv_own_behaviour():
 
 
 def test_signal_assignments():
-    # A Signal of intbv refuses a numeric value (pinned as today's behaviour)
-    t = Signal(intbv(0)[8:])
-    with pytest.raises(TypeError):
-        t.next = uintba(3, 8)
+    # A Signal of intbv accepts numeric values (uintba, sintba, bitarray)
+    s1 = Signal(intbv(0)[8:]); s1.next = uintba(3, 8); assert s1._next == 3
+    s3 = Signal(intbv(0, min=-8, max=8)); s3.next = sintba(-3, 4)
+    assert s3._next == -3
+    s4 = Signal(intbv(0)[8:]); s4.next = bitarray(5, 8); assert s4._next == 5
+    with pytest.raises(ValueError):
+        Signal(intbv(0)[4:]).next = uintba(200, 8)
+    with pytest.raises(TypeError, match="Expected int or intbv, got sfixba"):
+        Signal(intbv(0)[8:]).next = sfixba(1.5, 4, -2)
+    # a modbv signal wraps a numeric value like an int
+    s5 = Signal(modbv(0)[4:]); s5.next = uintba(19, 8); assert s5._next == 3
     # A Signal of uintba accepts an intbv value and keeps its type
     s2 = Signal(uintba(0, 8))
     s2.next = intbv(3)[8:]

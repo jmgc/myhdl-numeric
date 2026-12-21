@@ -362,6 +362,19 @@ class _Signal:
     def _setNextIntbv(self, val):
         if isinstance(val, intbv):
             val = val._val
+        elif _isNumeric(val):
+            # imported here: the numeric modules import intbv
+            from .numeric._sintba import sintba
+            from .numeric._uintba import uintba
+            from .numeric._sfixba import sfixba
+            if isinstance(val, sfixba):
+                raise TypeError("Expected int or intbv, got %s" %
+                                type(val).__name__)
+            # uintba is a sintba subclass: only a signed one keeps its sign
+            if isinstance(val, sintba) and not isinstance(val, uintba):
+                val = val._val
+            else:
+                val = int(val)
         elif not isinstance(val, int):
             raise TypeError("Expected int or intbv, got %s" % type(val))
         self._next._val = val
