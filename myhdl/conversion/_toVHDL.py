@@ -1098,9 +1098,8 @@ class vhd_signal:
     def _read_concat(self):
         sig = self.signal
         ini = bitarray(sig._initval, sig._nrbits, 0)
-        # a ConcatSignal holds raw bits (std_logic_vector): numeric
-        # sources and constants are cast to it
-        raw = type(self.vhd_type) is vhd_vector
+        # a ConcatSignal holds raw bits (std_logic_vector, inferVhdlObj of
+        # a bitarray): numeric sources and constants are cast to it
         hi = sig._nrbits
         for a in sig._args:
             if isinstance(a, bool):
@@ -1130,19 +1129,15 @@ class vhd_signal:
                 if named:
                     target_slice = vhd_slice(hi, lo)
                     source = a._name
-                    if raw:
-                        src_vhd = inferVhdlObj(a)
-                        if isinstance(src_vhd, (vhd_unsigned, vhd_signed)):
-                            source = "std_logic_vector(%s)" % source
-                        elif isinstance(src_vhd, vhd_sfixed):
-                            source = "to_slv(%s)" % source
+                    src_vhd = inferVhdlObj(a)
+                    if isinstance(src_vhd, (vhd_unsigned, vhd_signed)):
+                        source = "std_logic_vector(%s)" % source
+                    elif isinstance(src_vhd, vhd_sfixed):
+                        source = "to_slv(%s)" % source
                     source_slice = None
                 else:
                     target_slice = vhd_slice(hi, lo)
-                    if raw:
-                        source = vhd_vector(w).literal(ini[hi:lo])
-                    else:
-                        source = vhd_unsigned(w).literal(ini[hi:lo])
+                    source = vhd_vector(w).literal(ini[hi:lo])
                     source_slice = None
             hi = lo
             self.signal_conversion.append(vhd_assign(target,
@@ -2687,14 +2682,16 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         pre, suf = "", ""
         if isinstance(vhd, vhd_nat):
             if type(ori) is vhd_vector:
-                self.raiseError(node, _error.InconsistentType, f"Vector cannot be converted to natural")
+                # raw bits read as unsigned, as int() does in simulation
+                pre, suf = "to_integer(unsigned(", "))"
             elif not isinstance(ori, vhd_int):
                 pre, suf = "to_integer(", ")"
         elif isinstance(vhd, vhd_int):
             if isinstance(ori, vhd_enum):
                 pre, suf = f"{ori.toStr(False)}'pos(", ")"
             elif type(ori) is vhd_vector:
-                self.raiseError(node, _error.InconsistentType, f"Vector cannot be converted to integer")
+                # raw bits read as unsigned, as int() does in simulation
+                pre, suf = "to_integer(unsigned(", "))"
             elif not isinstance(ori, vhd_int):
                 pre, suf = "to_integer(", ")"
         elif isinstance(vhd, vhd_real):

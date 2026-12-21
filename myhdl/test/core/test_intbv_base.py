@@ -242,7 +242,7 @@ def test_bitarray_operands_keep_raw_bits():
     assert repr(x) == 'sfixba(+0x2.0, high=4, low=-2)'
 
 
-BITS_COMPARE = "compare uintba\\(...\\) or sintba\\(...\\) of it"
+BITS_COMPARE = "compare its \\.unsigned\\(\\) or \\.signed\\(\\)"
 
 
 @pytest.mark.parametrize('number', [5, True, intbv(5)[3:], modbv(5)[3:]],

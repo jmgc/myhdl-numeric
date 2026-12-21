@@ -59,7 +59,7 @@ def _refuseNumberCompare(self, other):
     intbv or a modbv must say which reading (unsigned or signed) is meant."""
     if type(self) is bitarray and (isinstance(other, int) or _isIntbv(other)):
         raise TypeError("a bitarray (raw bits) does not compare with %s: "
-                        "compare uintba(...) or sintba(...) of it"
+                        "compare its .unsigned() or .signed()"
                         % type(other).__name__)
 
 

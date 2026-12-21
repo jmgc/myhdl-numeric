@@ -193,7 +193,7 @@ def test_concat_signal_of_intbv_and_bool_follows_sources():
     def check():
         a.next = 0xA
         b.next = True
-        yield delay(1)
+        yield delay(0)
         assert type(c.val) is bitarray
         assert repr(c.val) == "bitarray('10101', high=5, low=0)"
 

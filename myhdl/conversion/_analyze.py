@@ -973,7 +973,7 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         if (isBits(l) and isNumber(r)) or (isNumber(l) and isBits(r)):
             self.raiseError(node, _error.NotSupported,
                             "comparing a bitarray (raw bits) with a number: "
-                            "compare uintba(...) or sintba(...) of it")
+                            "compare its .unsigned() or .signed()")
 
     def visit_Compare(self, node):
         node.obj = bool()

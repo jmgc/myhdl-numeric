@@ -20,7 +20,7 @@ def bench_concat_undriven():
     @instance
     def check():
         yield delay(10)
-        print(int(concat_sig.unsigned()))
+        print(int(concat_sig))
 
     return check
 
