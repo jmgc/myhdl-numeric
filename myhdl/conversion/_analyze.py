@@ -956,7 +956,8 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
 
     def _refuseBitsNumberCompare(self, node, left, right):
         """A plain bitarray (raw bits, e.g. a concat result) compared with
-        an int, bool, intbv or modbv is refused, as in simulation."""
+        an int, bool, intbv or modbv (==, !=, <, <=, >, >=, in, not in) is
+        refused, as in simulation."""
         def init(n):
             obj = getattr(n, 'obj', None)
             if isinstance(obj, _Signal):
@@ -969,8 +970,15 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         def isNumber(obj):
             return isinstance(obj, int) or _isIntbv(obj)
 
-        l, r = init(left), init(right)
-        if (isBits(l) and isNumber(r)) or (isNumber(l) and isBits(r)):
+        l = init(left)
+        if isinstance(right, (ast.Tuple, ast.List)):
+            # 'in' and 'not in' compare with each element
+            rs = [init(e) for e in right.elts]
+        else:
+            r = init(right)
+            rs = list(r) if isinstance(r, (tuple, list)) else [r]
+        if any((isBits(l) and isNumber(r)) or (isNumber(l) and isBits(r))
+               for r in rs):
             self.raiseError(node, _error.NotSupported,
                             "comparing a bitarray (raw bits) with a number: "
                             "compare its .unsigned() or .signed()")
@@ -980,7 +988,8 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         for n in [node.left] + node.comparators:
             self.visit(n)
         op, arg = node.ops[0], node.comparators[0]
-        if isinstance(op, (ast.Eq, ast.NotEq)):
+        if isinstance(op, (ast.Eq, ast.NotEq, ast.Lt, ast.LtE, ast.Gt,
+                           ast.GtE, ast.In, ast.NotIn)):
             self._refuseBitsNumberCompare(node, node.left, arg)
         # node.expr.target = self.getObj(arg)
         # arg.target = self.getObj(node.expr)

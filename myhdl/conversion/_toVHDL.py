@@ -2958,7 +2958,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
     def inferShiftOpCast(self, node, left, right, op):
         if isinstance(left.vhd, vhd_sfixed):
             vhd_sfixed.inferShiftOpCast(node, left, right, op)
-        if isinstance(left.vhd, vhd_vector):
+        # raw bits (a plain bitarray) are not widened before the shift
+        if isinstance(left.vhd, vhd_vector) and \
+                not getattr(node, 'rawBits', False):
             vhd_vector.inferShiftOpCast(node, left, right, op)
         pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
         return pre, suf
@@ -4547,6 +4549,16 @@ def _symbolicFixedLiteral(value, size):
     return "to_sfixed(%s, %s, %s)" % (text, vhdl(size[0]), vhdl(size[1]))
 
 
+def _isRawBits(node):
+    """True when an expression node holds raw bits: a plain bitarray
+    (a concat result, a ConcatSignal, or a variable or signal of that
+    type), not a numeric type nor an intbv."""
+    obj = getattr(node, 'obj', None)
+    if isinstance(obj, _Signal):
+        obj = obj._init
+    return type(obj) is bitarray
+
+
 class vhd_type:
     def __init__(self, size=0):
         self._name = ''
@@ -5722,6 +5734,9 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
                     a.vhd = vhd_unsigned(a.vhd.size)
                 elif isinstance(a.vhd, vhd_sfixed):
                     a.vhd = vhd_unsigned(a.vhd.size[0] - a.vhd.size[1] + 1)
+                elif type(a.vhd) is vhd_vector:
+                    # raw bits (std_logic_vector), e.g. a ConcatSignal
+                    a.vhd = vhd_unsigned(a.vhd.size)
                 s += a.vhd.size
             node.vhd = vhd_unsigned(s)
         elif f is bool:
@@ -6095,6 +6110,12 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
             self.inferBinOpType(node)
 
     def inferShiftType(self, node):
+        if _isRawBits(node.left):
+            # raw bits shift within their own width, as in simulation:
+            # shift the unsigned view, then cast the result to the target
+            node.rawBits = True
+            if not isinstance(node.left.vhd, vhd_unsigned):
+                node.left.vhd = vhd_unsigned(node.left.vhd.size)
         node.left.vhd.trunc = True
         node.vhd = copy(node.left.vhd)
         node.right.vhd = vhd_nat()
