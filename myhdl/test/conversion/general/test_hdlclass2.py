@@ -193,8 +193,16 @@ def test_kakafonie_wrapper_analyze():
         assert str(divider - 1) in text or str(divider) in text
 
 
-@pytest.mark.xfail(strict=True, reason="a list of signals driven by "
-                   "sub-entities cannot be read in a generator (myhdl-numeric)")
+def _vhdl_sim():
+    from myhdl.conversion import verify
+    from myhdl.conversion._verify import _simulators
+    sim = _simulators.get(verify.simulator)
+    return sim is not None and sim.hdl.lower() == 'vhdl'
+
+
+@pytest.mark.xfail(_vhdl_sim(), strict=True,
+                   reason="VHDL: a list of signals driven by sub-entities "
+                   "cannot be read in a generator (myhdl-numeric)")
 def test_kakafonie_list_read():
     assert kakafonie_list_wrapper(*_kakafonie_signals()).analyze_convert() == 0
 

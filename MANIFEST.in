@@ -7,6 +7,9 @@ global-include Makefile
 global-include makefile*
 global-include *.v
 global-include *.vhd
+include README.md
+include LICENSE.txt CHANGES.txt
+include vhdl/*.vhdl
 prune .hg
 prune dist
 prune doc

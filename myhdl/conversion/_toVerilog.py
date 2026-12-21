@@ -2719,7 +2719,7 @@ def _convertInitVal(reg, init):
     if isinstance(reg, _Signal):
         tipe = reg._type
     else:
-        assert isinstance(reg, bitarray)
+        assert isinstance(reg, bitarray)  # any bit vector
         tipe = type(reg)
     if tipe is bool:
         v = '1' if init else '0'

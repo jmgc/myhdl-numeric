@@ -54,7 +54,7 @@ traceSignals -- function that enables signal tracing in a VCD file
 toVerilog -- function that converts a design to Verilog
 
 """
-__version__ = "0.11.45"
+from ._version import __version__
 
 
 class StopSimulation(Exception):
