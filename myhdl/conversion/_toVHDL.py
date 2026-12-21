@@ -3268,13 +3268,26 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             self.visit(arg)
             self.write(post)
             return
-        elif f == intbv.signed:  # note equality comparison
-            # this call comes from a getattr
+        elif f == intbv.signed or f is bitarray.signed:
+            # note equality comparison; this call comes from a getattr
             arg = fn.value
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             opening, closing = '', ''
             if isinstance(arg.vhd, vhd_unsigned):
                 opening, closing = "signed(", ")"
+            self.write(pre)
+            self.write(opening)
+            self.visit(arg)
+            self.write(closing)
+            self.write(suf)
+            return
+        elif f is bitarray.unsigned:
+            # this call comes from a getattr on a plain bitarray
+            arg = fn.value
+            pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
+            opening, closing = '', ''
+            if isinstance(arg.vhd, vhd_signed):
+                opening, closing = "unsigned(", ")"
             self.write(pre)
             self.write(opening)
             self.visit(arg)
@@ -5721,9 +5734,12 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
             node.vhd = vhd_int()
         elif f is now:
             node.vhd = vhd_nat()
-        elif f == intbv.signed:  # note equality comparison
-            # this comes from a getattr
+        elif f == intbv.signed or f is bitarray.signed:
+            # note equality comparison; this comes from a getattr
             node.vhd = vhd_signed(fn.value.vhd.size)
+        elif f is bitarray.unsigned:
+            # this comes from a getattr on a plain bitarray
+            node.vhd = vhd_unsigned(fn.value.vhd.size)
         elif hasattr(node, 'tree'):
             v = _AnnotateTypesVisitor(node.tree)
             v.visit(node.tree)

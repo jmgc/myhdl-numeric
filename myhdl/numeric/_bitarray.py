@@ -42,6 +42,16 @@ def _isIntbv(obj):
     return bool(getattr(type(obj), '_intbv_compat', False))
 
 
+def _signedOperand(value):
+    """value.signed() as the numeric operators use it.
+
+    A plain bitarray keeps its raw bits (a copy), as bitarray.signed() did
+    before it came to read the bits as a two's complement number."""
+    if type(value) is bitarray:
+        return copy(value)
+    return value.signed()
+
+
 class bitarray:
 
     # True only for intbv, which becomes a subclass of bitarray (see
@@ -513,9 +523,9 @@ class bitarray:
             high = max(self._high, other.high)
             low = min(self._low, other.low)
             try:
-                left = self.signed().resize(high + 1, low)
+                left = _signedOperand(self).resize(high + 1, low)
                 result = type(self)(0, high, low)
-                right = type(self)(other.signed(), high + 1, low)
+                right = type(self)(_signedOperand(other), high + 1, low)
             except:
                 return NotImplemented
             result._val = left._val & right._val
@@ -531,9 +541,9 @@ class bitarray:
             high = max(self._high, other.high)
             low = min(self._low, other.low)
             try:
-                left = self.signed().resize(high + 1, low)
+                left = _signedOperand(self).resize(high + 1, low)
                 result = type(self)(0, high, low)
-                right = type(self)(other.signed(), high + 1, low)
+                right = type(self)(_signedOperand(other), high + 1, low)
             except:
                 return NotImplemented
             result._val = left._val | right._val
@@ -549,9 +559,9 @@ class bitarray:
             high = max(self._high, other.high)
             low = min(self._low, other.low)
             try:
-                left = self.signed().resize(high + 1, low)
+                left = _signedOperand(self).resize(high + 1, low)
                 result = type(self)(0, high, low)
-                right = type(self)(other.signed(), high + 1, low)
+                right = type(self)(_signedOperand(other), high + 1, low)
             except:
                 return NotImplemented
             result._val = left._val ^ right._val
@@ -684,10 +694,14 @@ class bitarray:
             return format(self.__index__(), format_spec)
 
     def unsigned(self):
-        return copy(self)
+        # raw bits read as an unsigned number
+        from ._uintba import uintba
+        return uintba(self)
 
     def signed(self):
-        return copy(self)
+        # raw bits read as a two's complement number
+        from ._sintba import sintba
+        return sintba(self)
 
     def and_reduce(self):
         length = self._high - self._low

@@ -20,7 +20,7 @@
 #  Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA 02111-1307 USA
 
 from __future__ import absolute_import, division
-from ._bitarray import bitarray, _isNumeric, _isIntbv
+from ._bitarray import bitarray, _isNumeric, _isIntbv, _signedOperand
 from ._sintba import sintba
 
 from .._enum import enum
@@ -185,7 +185,7 @@ class sfixba(bitarray):
 
         if _isNumeric(value):
             if not value.is_signed:
-                value = value.signed()
+                value = _signedOperand(value)
             if value_format is None:
                 value_format = value
 
@@ -992,7 +992,7 @@ class sfixba(bitarray):
     def __iadd__(self, other):
         if _isNumeric(other) and \
                 self.is_signed and not other.is_signed:
-            other = other.signed()
+            other = _signedOperand(other)
         result = self + other
         if not self.is_signed:
             result = result.unsigned()
@@ -1004,7 +1004,7 @@ class sfixba(bitarray):
     def __isub__(self, other):
         if _isNumeric(other) and \
                 self.is_signed and not other.is_signed:
-            other = other.signed()
+            other = _signedOperand(other)
         result = self - other
         if not self.is_signed:
             result = result.unsigned()
@@ -1016,7 +1016,7 @@ class sfixba(bitarray):
     def __imul__(self, other):
         if _isNumeric(other) and \
                 self.is_signed and not other.is_signed:
-            other = other.signed()
+            other = _signedOperand(other)
         result = self * other
         if not self.is_signed:
             result = result.unsigned()
@@ -1028,7 +1028,7 @@ class sfixba(bitarray):
     def __ifloordiv__(self, other):
         if _isNumeric(other) and \
                 self.is_signed and not other.is_signed:
-            other = other.signed()
+            other = _signedOperand(other)
         result = self // other
         if not self.is_signed:
             result = result.unsigned()
@@ -1040,7 +1040,7 @@ class sfixba(bitarray):
     def __imod__(self, other):
         if _isNumeric(other) and \
                 self.is_signed and not other.is_signed:
-            other = other.signed()
+            other = _signedOperand(other)
         result = self % other
         if not self.is_signed:
             result = result.unsigned()

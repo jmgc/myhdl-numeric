@@ -706,6 +706,14 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                 node.obj = obj.max
             elif node.attr == 'signed':
                 node.obj = intbv.signed
+        # a plain bitarray (raw bits, e.g. a concat result) reads its bits
+        # as a signed or unsigned number
+        if type(obj) is bitarray or \
+                (isinstance(obj, _Signal) and type(obj._init) is bitarray):
+            if node.attr == 'signed':
+                node.obj = bitarray.signed
+            elif node.attr == 'unsigned':
+                node.obj = bitarray.unsigned
         if _isNumeric(obj) or \
                 (isinstance(obj, _Signal) and _isNumeric(obj._init)):
             if node.attr in numeric_attributes_dict:
@@ -874,8 +882,10 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
             node.obj = float(-1.0)
         elif f is delay:
             node.obj = delay(0)
-        elif f == intbv.signed:
+        elif f == intbv.signed or f is bitarray.signed:
             node.obj = int(-1)
+        elif f is bitarray.unsigned:
+            node.obj = int(0)
         elif f is print:
             argsAreInputs = False
             if hasattr(node, 'keywords'):

@@ -60,9 +60,39 @@ def test_mixed_bitwise_raises():
 def test_concat_mixed():
     assert repr(concat(u, a)) == 'uintba(0x505, high=16)'
     c = concat(a, u)
-    assert type(c) is intbv
-    assert repr(c) == 'intbv(1285)'
+    assert repr(c) == "bitarray('0000010100000101', high=16, low=0)"
     assert len(c) == 16
+
+
+def test_concat_returns_bitarray():
+    assert repr(concat(a, u)) == \
+        "bitarray('0000010100000101', high=16, low=0)"
+    assert repr(concat(True, False, '1')) == "bitarray('101', high=3, low=0)"
+    assert repr(concat(Signal(intbv(5)[4:]), True)) == \
+        "bitarray('01011', high=5, low=0)"
+    assert repr(concat(5, True)) == \
+        "bitarray('1011', high=4, low=0)"   # 5 takes 3 bits
+    with pytest.raises(TypeError, match="concat: an unsized negative first "
+                                        "argument has no width"):
+        concat(-1, True)
+
+
+def test_bitarray_signed_unsigned_reinterpret():
+    b = bitarray(7, 3, 0)
+    assert repr(b.signed()) == 'sintba(-0x1, high=3)'
+    assert repr(b.unsigned()) == 'uintba(0x7, high=3)'
+    assert concat(True, True, True).signed() == -1
+    assert concat(intbv(5, min=0, max=8), True, True).signed() == -9
+
+
+def test_numeric_signed_unsigned_unchanged():
+    assert repr(uintba(7, 3).signed()) == 'uintba(0x7, high=4)'
+    assert repr(uintba(7, 3).unsigned()) == 'uintba(0x7, high=3)'
+    assert repr(sintba(-1, 3).signed()) == 'sintba(-0x1, high=3)'
+    assert repr(sintba(-1, 3).unsigned()) == 'sintba(-0x1, high=3)'
+    f = sfixba(-0.5, 2, -2)
+    assert repr(f.signed()) == 'sfixba(-0x0.8, high=2, low=-2)'
+    assert repr(f.unsigned()) == 'sfixba(+0x0.8, high=3, low=-2)'
 
 
 def test_intbv_own_behaviour():
@@ -191,3 +221,14 @@ def test_intbv_from_intbv_unchanged():
         c = intbv(src)
         assert c == 5 and c.min == src.min and c.max == src.max
         assert len(c) == len(src)
+
+
+def test_bitarray_operands_keep_raw_bits():
+    # numeric operators read a plain bitarray operand as raw bits, not
+    # through bitarray.signed() (values pinned before signed() changed)
+    b3 = bitarray(0b101, 3, 0)
+    b8 = bitarray(0xf0, 8, 0)
+    assert repr(b3 | b8) == "bitarray('11110101', high=8, low=0)"
+    assert repr(b3 ^ b8) == "bitarray('11110101', high=8, low=0)"
+    assert repr(b8 & b3) == "bitarray('00000000', high=8, low=0)"
+    assert repr(sfixba(b3)) == 'sfixba(-0x3., high=3, low=0)'

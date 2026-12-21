@@ -1941,11 +1941,19 @@ class _ConvertVisitor(_NumericVisitorMixin, ast.NodeVisitor, _ConversionMixin):
         elif f in (intbv, modbv):
             self.visit(node.args[0])
             return
-        elif f == intbv.signed:  # note equality comparison
-            # comes from a getattr
+        elif f == intbv.signed or f is bitarray.signed:
+            # note equality comparison; comes from a getattr
             opening, closing = '', ''
             if not fn.value.signed:
                 opening, closing = "$signed(", ")"
+            self.write(opening)
+            self.visit(fn.value)
+            self.write(closing)
+        elif f is bitarray.unsigned:
+            # comes from a getattr on a plain bitarray
+            opening, closing = '', ''
+            if fn.value.signed:
+                opening, closing = "$unsigned(", ")"
             self.write(opening)
             self.visit(fn.value)
             self.write(closing)
@@ -2908,7 +2916,7 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         f = self.getObj(node.func)
         node.signed = False
         # suprize: identity comparison on unbound methods doesn't work in python 2.5??
-        if f == intbv.signed:
+        if f == intbv.signed or f is bitarray.signed:
             node.signed = True
         elif hasattr(node, 'tree'):
             v = _AnnotateTypesVisitor(node.tree)

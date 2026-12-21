@@ -49,7 +49,7 @@ class TestConcat:
                 refstr = basestr + reduce(operator.add, extstr)
                 reflen = len(refstr)
                 ref = int(refstr, 2)
-                assert bv == ref
+                assert int(bv) == ref
                 assert len(bv) == reflen
 
     def ConcatToUnsizedBase(self, bases, extslist):
@@ -58,8 +58,10 @@ class TestConcat:
                 bv = concat(base, *exts)
                 refstr = basestr + reduce(operator.add, extstr)
                 ref = int(refstr, 2)
-                assert bv == ref
-                assert len(bv) == 0
+                assert int(bv) == ref
+                # an unsized base takes max(1, bit_length) bits
+                basewidth = max(1, int(basestr, 2).bit_length())
+                assert len(bv) == basewidth + len(reduce(operator.add, extstr))
 
     def testConcatStringsToString(self):
         bases = self.bases
