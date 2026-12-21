@@ -1109,18 +1109,21 @@ class sfixba(bitarray):
         val = self._abs()
         bits = 3
         if self._low < 0:
+            # the fraction digits, and the bits that complete the last
             delta = -self._low % bits
-
+            dec = -self._low // bits
             if delta > 0:
                 delta = bits - delta
-                dec = 1 + (-self._low // bits)
+                dec += 1
 
             value = val << delta
-            msg = format(value, 'o')
+            # at least the fraction digits, with their leading zeros
+            msg = format(value, '0%do' % dec)
             dec = len(msg) - dec
             msg = msg[:dec] + '.' + msg[dec:]
         else:
-            value = self._val << self._low
+            # the magnitude: the sign is returned apart
+            value = val << self._low
             msg = format(value, 'o')
         if self._val < 0:
             return "-", msg
