@@ -1866,6 +1866,11 @@ def _writeCustomPackage(f, name, hierarchy, fixed_point=False):
         enum_sortedList = list(hierarchy.enum_types.values())
         enum_sortedList.sort(key=lambda x: x._name.join(x._type._names))
 
+        # the VHDL synthesis attribute must be declared before it is used
+        if any(t._type._encoding is not None for t in enum_sortedList):
+            print("attribute enum_encoding: string;", file=f)
+            print(file=f)
+
         for t in enum_sortedList:
             if t.toStr(False) not in enum_names:
                 enum_names.add(t.toStr(False))

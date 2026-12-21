@@ -112,5 +112,13 @@ def FSMBench(FramerCtrl, t_State):
 def test():
     assert verify(FSMBench, FramerCtrl, t_State_b) == 0
 
+
+def test_one_hot():
+    assert verify(FSMBench, FramerCtrl, t_State_oh) == 0
+
+
+def test_one_cold():
+    assert verify(FSMBench, FramerCtrl, t_State_oc) == 0
+
 if __name__ == '__main__':
     test()
