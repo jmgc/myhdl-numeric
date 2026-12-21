@@ -144,16 +144,14 @@ class intbv(bitarray):
     # copy methods
     def __copy__(self):
         c = type(self)._internal(self._val)
-        c._min = self._min
-        c._max = self._max
-        c._nrbits = self._nrbits
+        # also the attributes a subclass sets in its own __init__,
+        # which _internal does not run
+        c.__dict__.update(self.__dict__)
         return c
 
     def __deepcopy__(self, visit):
         c = type(self)._internal(self._val)
-        c._min = self._min
-        c._max = self._max
-        c._nrbits = self._nrbits
+        c.__dict__.update(self.__dict__)
         return c
 
     # iterator method

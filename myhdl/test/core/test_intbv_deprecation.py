@@ -162,3 +162,21 @@ def test_conversion_does_not_warn(tmp_path):
     assert _deprecations(rec) == []
     assert (tmp_path / '_counter.vhd').exists()
     assert (tmp_path / '_accumulate.v').exists()
+
+
+class _Tagged(intbv):
+    def __init__(self, val=0, min=None, max=None, tag='t'):
+        intbv.__init__(self, val, min=min, max=max)
+        self.tag = tag
+
+
+@pytest.mark.filterwarnings("ignore::PendingDeprecationWarning")
+def test_subclass_attributes_survive_copy():
+    a = _Tagged(3, min=0, max=16, tag='q')
+    for c in (copy(a), deepcopy(a)):
+        assert type(c) is _Tagged
+        assert c.tag == 'q'
+        assert (c, c.min, c.max) == (3, 0, 16)
+    s = Signal(a)
+    s.next = 5
+    assert s.next.tag == 'q'
