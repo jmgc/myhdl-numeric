@@ -25,7 +25,6 @@ import os
 import shlex
 import subprocess
 
-from ._intbv import intbv
 from . import CosimulationError
 from ._simulator import _simulator
 from os import set_inheritable
@@ -164,7 +163,7 @@ class Cosimulation:
                         if next >= (1 << (s._nrbits-1)):
                             next |= (-1 << s._nrbits)
                 except ValueError:
-                    next = intbv(0)
+                    next = 0
             s.next = next
 
         self._getMode = 0

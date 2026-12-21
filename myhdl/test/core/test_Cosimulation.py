@@ -277,5 +277,23 @@ class TestCosimulation:
             buf += " "
         os.write(wt, buf.encode())
 
+def test_get_non_hex_value_assigns_plain_zero():
+    """A value that is not hexadecimal becomes the plain int 0, not an
+    intbv. Drives _get with a stub over a pipe, no simulator needed."""
+    rd, wr = os.pipe()
+    try:
+        sig = Signal(5)
+        cosim = object.__new__(Cosimulation)
+        cosim._rt = rd
+        cosim._toSigDict = {'a': sig}
+        cosim._getMode = 1
+        os.write(wr, b"0 a qq ")
+        cosim._get()
+        assert sig._next == 0 and type(sig._next) is int
+    finally:
+        os.close(rd)
+        os.close(wr)
+
+
 if __name__ == "__main__":
     getattr(TestCosimulation, sys.argv[1])()

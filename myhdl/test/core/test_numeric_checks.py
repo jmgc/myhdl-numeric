@@ -71,3 +71,28 @@ def test_no_bare_bitarray_checks():
                 continue
             offences.append('%s:%d' % (os.path.relpath(path), node.lineno))
     assert not offences, '\n'.join(offences)
+
+
+def test_library_creates_no_intbv():
+    """The library never calls intbv(...) or modbv(...), by name or as an
+    attribute. Only myhdl/_intbv.py and myhdl/_modbv.py (the classes'
+    own methods) may."""
+    root = os.path.dirname(myhdl.__file__)
+    allowed = {os.path.join(root, '_intbv.py'),
+               os.path.join(root, '_modbv.py')}
+    offences = []
+    for path in _library_files():
+        if path in allowed:
+            continue
+        with open(path) as f:
+            tree = ast.parse(f.read())
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            name = (func.id if isinstance(func, ast.Name) else
+                    func.attr if isinstance(func, ast.Attribute) else None)
+            if name in ('intbv', 'modbv'):
+                offences.append('%s:%d' % (os.path.relpath(path),
+                                           node.lineno))
+    assert not offences, '\n'.join(offences)
