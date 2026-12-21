@@ -2539,7 +2539,10 @@ def _externalName(sig):
 def _convertGens(architecture, vfile):
     python_names = set()
     for process in architecture.process_list:
-        p_name = make_correct_identifier(process.generator.name.upper(), 'PROC')
+        generator = process.generator
+        # user-defined code has no generator name: its function name orders it
+        name = generator.funcname if isinstance(generator, _UserVhdlCode) else generator.name
+        p_name = make_correct_identifier(name.upper(), 'PROC')
         vhdl_name = p_name
         while vhdl_name in python_names:
             vhdl_name = p_name + _genUniqueSuffix.next()
