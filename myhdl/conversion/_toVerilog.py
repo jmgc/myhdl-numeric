@@ -38,7 +38,6 @@ import myhdl
 from .. import ToVerilogError, ToVerilogWarning
 from .._block import _Block
 from .._misc import isboundmethod
-from .._util import _flatten_block
 from .._concat import concat
 from .._intbv import intbv
 from .._modbv import modbv
@@ -167,6 +166,9 @@ class _ToVerilogConvertor:
         for arg in args:
             if id(arg) in self.userCodeMap['verilog']:
                 arglist.append(self.userCodeMap['verilog'][id(arg)])
+            elif isinstance(arg, _Block):
+                # through what the block returns, which user code is keyed on
+                arglist.extend(self._flatten(arg.obj))
             elif isinstance(arg, (list, tuple, set)):
                 for item in arg:
                     arglist.extend(self._flatten(item))
@@ -215,7 +217,7 @@ class _ToVerilogConvertor:
         _genUniqueSuffix.reset()
 
         if is_block:
-            arglist = self._flatten(_flatten_block(func))
+            arglist = self._flatten(func)
         else:
             arglist = self._flatten(h.top)
         # print h.top

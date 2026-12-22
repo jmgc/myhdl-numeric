@@ -249,7 +249,7 @@ class _UserVhdlCodeDepr(_UserVhdlCode, _UserCodeDepr):
 
 class _UserVerilogInstance(_UserVerilogCode):
     def __str__(self):
-        args = inspect.getargspec(self.func)[0]
+        args = inspect.getfullargspec(self.func).args
         s = "%s %s(" % (self.funcname, self.code)
         sep = ''
         for arg in args:
@@ -265,7 +265,7 @@ class _UserVerilogInstance(_UserVerilogCode):
 
 class _UserVhdlInstance(_UserVhdlCode):
     def __str__(self):
-        args = inspect.getargspec(self.func)[0]
+        args = inspect.getfullargspec(self.func).args
         s = "%s: entity work.%s(MyHDL)\n" % (self.code, self.funcname)
         s += "    port map ("
         sep = ''
@@ -390,6 +390,12 @@ class _HierExtr:
         # __init__ cleared the map: register them again
         for m in block.memdict.values():
             _memInfoMap[id(m.mem)] = m
+        # user-defined code replaces what the block returns, as for the
+        # generators returned by a plain function (_add_user_code)
+        for hdl, code in (('verilog', block.verilog_code),
+                          ('vhdl', block.vhdl_code)):
+            if code is not None:
+                self.userCodeMap[hdl][id(block.obj)] = code
         self.hierarchy.append(block)
         self.level -= 1
 

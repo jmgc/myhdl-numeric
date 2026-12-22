@@ -279,7 +279,7 @@ class _Block:
             self.vhdl_code = _UserVhdlCode(deco.vhdl_code, self.symdict, func.__name__,
                                            func, srcfile, srcline)
         if hasattr(deco, 'verilog_instance'):
-            self.verilog_code = _UserVerilogInstance(deco.vhdl_instance, self.symdict, func.__name__,
+            self.verilog_code = _UserVerilogInstance(deco.verilog_instance, self.symdict, func.__name__,
                                                      func, srcfile, srcline)
         if hasattr(deco, 'vhdl_instance'):
             self.vhdl_code = _UserVhdlInstance(deco.vhdl_instance, self.symdict, func.__name__,
