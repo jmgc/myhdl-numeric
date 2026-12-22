@@ -411,6 +411,9 @@ class _Block:
             id(getattr(getattr(s[1], 'callinfo', None), 'frame', None)), len(rank)))
         frames = set()
         own = {}  # id(frame) -> that frame's own symdict, before merging
+        # names seen only as globals of the frames: a module-level signal
+        # that shares its name with a port elsewhere is not this block's
+        globalnames, localnames = set(), set()
         own_frame = getattr(self, 'frame', None)
         if own_frame is not None and not any(
                 getattr(getattr(inst, 'callinfo', None), 'frame', None) is own_frame
@@ -420,6 +423,8 @@ class _Block:
             # (its ports) still come first
             symdict = dict(own_frame.f_globals)
             symdict.update(own_frame.f_locals)
+            globalnames.update(own_frame.f_globals)
+            localnames.update(own_frame.f_locals)
             self.symdict = symdict
             self._add_hdlclass_ports(symdict)
             own[id(own_frame)] = symdict
@@ -435,6 +440,8 @@ class _Block:
                 # defined after it (e.g. a ROM tuple) are only in the frame
                 symdict = dict(inst.callinfo.symdict)
                 symdict.update(frame.f_locals)
+                globalnames.update(frame.f_globals)
+                localnames.update(frame.f_locals)
                 if not frames:
                     self.symdict = symdict
                     self._add_hdlclass_ports(symdict)
@@ -486,7 +493,21 @@ class _Block:
             if symdict is not self.symdict:
                 self._merge_symdict({n: symdict[n] for n in objlist})
 
+        globalonly = globalnames - localnames
+        # a global this block passes to a sub-block connects them: keep it
+        passed = set()
+        for _, inst in subs:
+            if isinstance(inst, _Block):
+                args = list(inst.args) + list(inst.kwargs.values())
+                passed.update(id(a) for a in args)  # e.g. a list of signals
+                passed.update(id(a) for a in _flatten(args))
         for n, v in self.symdict.items():
+            if (n in globalonly and n not in usedsigdict and
+                    n not in usedlosdict and n not in cellvars and
+                    id(v) not in liftedused and id(v) not in passed):
+                # a global no generator of this block uses
+                if isinstance(v, _Signal) or _isListOfSigs(v):
+                    continue
             if isinstance(v, _Signal):
                 self.sigdict[n] = v
                 if n in usedsigdict or id(v) in liftedused:
