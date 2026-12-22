@@ -594,6 +594,10 @@ must say how to read them before doing arithmetic or comparing them:
   :exc:`TypeError`, which tells you to use ``uintba(...)`` or ``sintba(...)``
   of them.
 * Shifts keep the width: bits shifted out are lost.
+* ``in`` looks at the bits one by one, as with an :class:`intbv`:
+  ``1 in bits`` asks whether any bit is set, and ``0 in bits`` whether any
+  is clear. It is not a test of the value, for raw bits or for a
+  ``uintba`` or ``sintba``, and a string such as ``'1'`` is never found.
 
 For example::
 
@@ -604,6 +608,10 @@ For example::
     uintba(0xb, high=4)
     >>> to_signed(bits)
     sintba(-0x5, high=4)
+    >>> 1 in bits, 0 in bits, '1' in bits
+    (True, True, False)
+    >>> 11 in to_unsigned(bits)
+    False
 
 A signal of raw bits is converted to VHDL as ``std_logic_vector``.
 

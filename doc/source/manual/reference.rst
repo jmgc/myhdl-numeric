@@ -917,8 +917,11 @@ useful for hardware description.
    * ``==``, ``!=``, ``<``, ``<=``, ``>`` and ``>=`` with an :class:`int`,
      :class:`bool`, :class:`intbv` or :class:`modbv` raise :exc:`TypeError`
      in simulation and :exc:`ConversionError` in conversion.
-   * ``in`` and ``not in`` do not raise: they test the bits one by one, so
-     ``1 in bits`` is ``True`` when any bit is set.
+   * ``in`` and ``not in`` do not raise: they test the bits one by one, as
+     with an :class:`intbv`, so ``1 in bits`` is ``True`` when any bit is
+     set and ``0 in bits`` when any is clear. This holds for ``uintba`` and
+     ``sintba`` too: ``in`` is never a test of the value, and a string such
+     as ``'1'`` is never found.
    * ``<<`` and ``>>`` by an :class:`int` shift within the width of the bits:
      bits shifted out are lost, the result is not widened as with an
      :class:`intbv`.
