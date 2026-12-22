@@ -85,11 +85,12 @@ def test_bitarray_signed_unsigned_reinterpret():
     assert concat(intbv(5, min=0, max=8), True, True).signed() == -9
 
 
-def test_numeric_signed_unsigned_unchanged():
+def test_numeric_signed_unsigned():
     assert repr(uintba(7, 3).signed()) == 'uintba(0x7, high=4)'
     assert repr(uintba(7, 3).unsigned()) == 'uintba(0x7, high=3)'
     assert repr(sintba(-1, 3).signed()) == 'sintba(-0x1, high=3)'
-    assert repr(sintba(-1, 3).unsigned()) == 'sintba(-0x1, high=3)'
+    # the bits read as an unsigned number
+    assert repr(sintba(-1, 3).unsigned()) == 'uintba(0x7, high=3)'
     f = sfixba(-0.5, 2, -2)
     assert repr(f.signed()) == 'sfixba(-0x0.8, high=2, low=-2)'
     assert repr(f.unsigned()) == 'sfixba(+0x0.8, high=3, low=-2)'

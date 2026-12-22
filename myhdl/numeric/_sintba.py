@@ -35,7 +35,9 @@ class sintba(bitarray):
     _signed = True
 
     def unsigned(self):
-        return copy(self)
+        # the same bits read as an unsigned number
+        from ._uintba import uintba
+        return uintba(self._val % (1 << len(self)), self._high)
 
     def signed(self):
         return copy(self)

@@ -128,12 +128,19 @@ class bitarray:
             else:
                 self._zero(value, high, low)
         elif _isNumeric(value):
+            # .signed()/.unsigned() give the value the bits it needs: a
+            # signed value read as unsigned takes its bits, and an unsigned
+            # one read as signed gets a sign bit, keeping its value
+            if (value.is_signed is True) and (self.is_signed is False):
+                value = value.unsigned()
+            elif (value.is_signed is False) and (self.is_signed is True):
+                value = value.signed()
+                # the width taken from the value includes the sign bit
+                if len(args) < 2 and 'high' not in kwargs:
+                    high = value.high
             if value._val == 0:
                 self._zero(value, high, low)
             else:
-                if (value.is_signed is True) and (self.is_signed is False):
-                    value = value.unsigned()
-
                 self._from_bitarray(value, high, low)
         else:
             raise TypeError("bitarray constructor val should be int, string "

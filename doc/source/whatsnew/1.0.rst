@@ -73,6 +73,11 @@ Other changes
   ``std_logic_ports``, ...) after each conversion, as ``toVerilog`` does,
   and a Verilog conversion after a VHDL one keeps its memories.
 * Drivers of a :class:`Tristate` can be assigned.
+* ``sintba(u)`` of a ``uintba`` keeps its value, and ``sintba.unsigned()``
+  reads the bits as a ``uintba``; ``.signed()`` and ``.unsigned()`` of
+  ``uintba`` and ``sintba`` signals convert. A ``sintba`` assigned to a
+  wider ``uintba`` is zero-extended in VHDL too, as in simulation
+  (:ref:`hwtypes-signed`).
 * The manual teaches the numeric types and the ``@block`` API, and its
   conversion examples are the actual convertor output.
 

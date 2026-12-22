@@ -77,7 +77,7 @@ from ..conversion._misc import _error, _kind, _context, \
 from ..conversion._toVHDLPackage import _package
 from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
 from ..numeric._conversion import numeric_types, numeric_functions_dict, \
-    numeric_attributes_dict
+    numeric_attributes_dict, signed_reads, unsigned_reads, sign_extensions
 from ..numeric._sfixba import sfixba, fixmath
 from ..numeric._sintba import sintba
 from ..numeric._uintba import uintba
@@ -3321,14 +3321,24 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             self.visit(arg)
             self.write(post)
             return
-        elif f == intbv.signed or f is bitarray.signed:
+        elif f in sign_extensions:
+            # uintba.signed(): a sign bit keeps the value
+            arg = fn.value
+            pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
+            self.write(pre)
+            self.write("c_u2s(")
+            self.visit(arg)
+            self.write(f", {node.vhdOri.size})")
+            self.write(suf)
+            return
+        elif f == intbv.signed or f in signed_reads:
             # note equality comparison; this call comes from a getattr
             arg = fn.value
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             opening, closing = '', ''
             # a plain bitarray may be a std_logic_vector: cast it as well
             if isinstance(arg.vhd, vhd_unsigned) or \
-                    (f is bitarray.signed and type(arg.vhd) is vhd_vector):
+                    (f in signed_reads and type(arg.vhd) is vhd_vector):
                 opening, closing = "signed(", ")"
             self.write(pre)
             self.write(opening)
@@ -3336,8 +3346,8 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             self.write(closing)
             self.write(suf)
             return
-        elif f is bitarray.unsigned:
-            # this call comes from a getattr on a plain bitarray
+        elif f in unsigned_reads:
+            # this call comes from a getattr
             arg = fn.value
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             opening, closing = '', ''
@@ -5822,11 +5832,13 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
             node.vhd = vhd_int()
         elif f is now:
             node.vhd = vhd_nat()
-        elif f == intbv.signed or f is bitarray.signed:
+        elif f in sign_extensions:
+            node.vhd = vhd_signed(fn.value.vhd.size + 1)
+        elif f == intbv.signed or f in signed_reads:
             # note equality comparison; this comes from a getattr
             node.vhd = vhd_signed(fn.value.vhd.size)
-        elif f is bitarray.unsigned:
-            # this comes from a getattr on a plain bitarray
+        elif f in unsigned_reads:
+            # this comes from a getattr
             node.vhd = vhd_unsigned(fn.value.vhd.size)
         elif hasattr(node, 'tree'):
             v = _AnnotateTypesVisitor(node.tree)

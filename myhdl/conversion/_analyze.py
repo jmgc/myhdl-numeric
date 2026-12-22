@@ -52,7 +52,8 @@ from ._widths import set_current_width, value_widths
 from .._util import _isTupleOfInts, _flatten, _makeAST, _isTupleOfFloats, _isTupleOfBitArray
 from .._resolverefs import _AttrRefTransformer
 from ..numeric._conversion import numeric_functions_dict, \
-    numeric_attributes_dict
+    numeric_attributes_dict, signed_reads, unsigned_reads, sign_extensions
+from ..numeric._sfixba import sfixba
 from ..numeric._bitarray import bitarray, _isNumeric, _isIntbv
 
 
@@ -714,6 +715,13 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                 node.obj = bitarray.signed
             elif node.attr == 'unsigned':
                 node.obj = bitarray.unsigned
+        # uintba and sintba: .signed() and .unsigned() give the value the
+        # bits a constructor needs to read it
+        value = obj._init if isinstance(obj, _Signal) else obj
+        if _isNumeric(value) and type(value) is not bitarray and \
+                not isinstance(value, sfixba) and \
+                node.attr in ('signed', 'unsigned'):
+            node.obj = getattr(type(value), node.attr)
         if _isNumeric(obj) or \
                 (isinstance(obj, _Signal) and _isNumeric(obj._init)):
             if node.attr in numeric_attributes_dict:
@@ -882,10 +890,12 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
             node.obj = float(-1.0)
         elif f is delay:
             node.obj = delay(0)
-        elif f == intbv.signed or f is bitarray.signed:
+        elif f in signed_reads or f in sign_extensions or \
+                f in unsigned_reads:
+            # the value the method gives: its type and width
+            node.obj = self.getVal(node)
+        elif f == intbv.signed:
             node.obj = int(-1)
-        elif f is bitarray.unsigned:
-            node.obj = int(0)
         elif f is print:
             argsAreInputs = False
             if hasattr(node, 'keywords'):

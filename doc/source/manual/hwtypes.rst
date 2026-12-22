@@ -316,17 +316,40 @@ Unsigned and signed interpretation
 .. index::
     single: sintba; reinterpreting bits
 
-The same bits can be read as unsigned or as signed. Constructing a
-``sintba`` from a ``uintba`` (or a ``uintba`` from a ``sintba``) keeps the
-bits and the width, and changes their interpretation:
+``.signed()`` and ``.unsigned()`` give a value the bits it needs, so that a
+constructor afterwards reads the right number:
+
+=============  ================================  ===============================
+Value          ``.signed()``                     ``.unsigned()``
+=============  ================================  ===============================
+raw bits       the bits as two's complement      the bits as an unsigned number
+``uintba``     the value, with a sign bit        the value
+``sintba``     the value                         the bits as an unsigned number
+=============  ================================  ===============================
+
+``sintba(...)`` and ``sfixba(...)`` keep the value they are given (an
+unsigned one gets a sign bit); ``uintba(...)`` of a signed value takes its
+bits as an unsigned number, and a wider ``uintba`` adds zeros. For the bits
+``1100``:
 
     >>> u = uintba(12, 4)
     >>> bin(u)
     '1100'
-    >>> sintba(u)
+    >>> sintba(u), sintba(u.signed())
+    (sintba(0xc, high=5), sintba(0xc, high=6))
+    >>> s = sintba(-4, 4)
+    >>> sintba(s.unsigned()), sfixba(s.signed())
+    (sintba(0xc, high=5), sfixba(-0x4., high=4, low=0))
+    >>> uintba(s), uintba(s, 6)
+    (uintba(0xc, high=4), uintba(0xc, high=6))
+
+To read the bits of a ``uintba`` as two's complement, give the width: the
+value wraps to it.
+
+    >>> sintba(u, 4)
     sintba(-0x4, high=4)
-    >>> uintba(sintba(-4, 4))
-    uintba(0xc, high=4)
+
+The converted VHDL and Verilog give the same values.
 
 As an example let's take an 8 bit wide data bus that would be modeled as
 follows::
@@ -540,6 +563,7 @@ For example::
     sintba(-0x5, high=4)
 
 A signal of raw bits is converted to VHDL as ``std_logic_vector``.
+
 
 
 .. _hwtypes-legacy:

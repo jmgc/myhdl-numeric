@@ -439,12 +439,10 @@ package body pck_myhdl_%(version)s is
     end function c_u2s;
 
     function c_s2u (arg: signed; size: natural) return unsigned is
-        constant t_size: natural    := size + 1;
-        constant o_left: natural    := size - 1;
-        variable tmp: unsigned(size downto 0);
     begin
-        tmp := unsigned(resize(arg, t_size));
-        return tmp(o_left downto 0);
+        -- the bits read as unsigned, then zero-extended or truncated, as
+        -- a sintba becomes a uintba in simulation
+        return resize(unsigned(arg), size);
     end function c_s2u;
 
     function c_s2s (arg: signed; size: natural) return signed is

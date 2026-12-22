@@ -592,8 +592,9 @@ introduction.
    of the slice.
 
    ``.unsigned()`` returns a copy, and ``.signed()`` returns a ``uintba``
-   one bit wider with the same value (not a ``sintba``); to read the bits
-   as signed, use ``sintba(u)``.
+   one bit wider with the same value: the sign bit a signed constructor
+   needs. ``sintba(u)`` and ``sfixba(u)`` keep the value of *u* in the
+   same way (see :ref:`hwtypes-signed`).
 
    .. method:: resize(high)
 
@@ -612,10 +613,11 @@ introduction.
 
    A signed (two's complement) integer of *high* bits. Same interface as
    ``uintba``; :meth:`~uintba.resize` sign-extends, and negation and
-   :func:`abs` keep the width. ``sintba(u)`` of a ``uintba`` *u* reads the
-   same bits as signed, and ``uintba(s)`` of a ``sintba`` reads them as
-   unsigned; ``.signed()`` and ``.unsigned()`` of a ``sintba`` return a
-   copy.
+   :func:`abs` keep the width. ``sintba(u)`` of a ``uintba`` *u* keeps its
+   value, one bit wider. ``.signed()`` returns a copy, and ``.unsigned()``
+   returns the same bits read as a ``uintba``; ``uintba(s)`` of a
+   ``sintba`` reads them in the same way, and a wider ``uintba`` adds zeros
+   (see :ref:`hwtypes-signed`).
 
    An :class:`int` that has no more bits than the width wraps without a
    warning: ``sintba(10, 4)`` is ``-6`` and ``sintba(-9, 4)`` is ``7``.

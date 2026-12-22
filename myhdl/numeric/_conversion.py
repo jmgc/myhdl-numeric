@@ -35,6 +35,12 @@ numeric_functions_dict = {bitarray.resize: 'resize',
                           sfixba.resize: 'my_resize',
                           }
 
+# .signed() and .unsigned(): the same bits read as a signed or unsigned
+# number, except uintba.signed(), which adds a sign bit to keep the value
+signed_reads = (bitarray.signed, sintba.signed)
+unsigned_reads = (bitarray.unsigned, sintba.unsigned, uintba.unsigned)
+sign_extensions = (uintba.signed,)
+
 numeric_attributes_dict = {'max': int,
                            'min': int,
                            'high': int,
