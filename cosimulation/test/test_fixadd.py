@@ -1,15 +1,16 @@
-""" Fixed-point and signed ports through GHDL cosimulation. """
+""" Fixed-point and signed ports through cosimulation of vhdl/fixadd.vhd:
+y = a + b (sfixed), sy = -sa (signed). The backend supplies fixadd(). """
 import random
 import unittest
 
 from myhdl import Simulation, Signal, delay, sfixba, sintba, StopSimulation
 
-from _ghdl import ghdl_cosim
+from fixadd import fixadd
 
 random.seed(3)
 
 
-class TestFixed(unittest.TestCase):
+class TestFixAdd(unittest.TestCase):
 
     def test_add_and_negate(self):
         a = Signal(sfixba(0, 4, -4))
@@ -17,7 +18,7 @@ class TestFixed(unittest.TestCase):
         y = Signal(sfixba(0, 5, -4))
         sa = Signal(sintba(0, 8))
         sy = Signal(sintba(0, 8))
-        dut = ghdl_cosim('fixadd', a=a, b=b, y=y, sa=sa, sy=sy)
+        dut = fixadd(a=a, b=b, y=y, sa=sa, sy=sy)
 
         def stim():
             for _ in range(200):

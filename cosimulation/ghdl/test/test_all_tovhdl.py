@@ -7,12 +7,11 @@ sys.path[:0] = [os.path.join(HERE, 'tovhdl'), HERE,
                 os.path.join(HERE, '..', '..', 'test')]
 
 import test_all
-import test_dff, test_inc
+import test_dff, test_inc, test_fixmac
 
 # Not test_bin2gray: the MyHDL bin2gray reads B[width], one bit past the
 # top (0 for an intbv), and toVHDL turns that into an out-of-range index.
-# Not test_fixed: it cosimulates hand-written VHDL, not converted code.
-test_all.modules = (test_dff, test_inc)
+test_all.modules = (test_dff, test_inc, test_fixmac)
 
 if __name__ == '__main__':
     import unittest

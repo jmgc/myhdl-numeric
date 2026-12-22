@@ -17,4 +17,3 @@ clean:
 test: myhdl_vpi.vpi
 	cd test && PYTHONPATH=$(CURDIR)/../..:$$PYTHONPATH python test_all.py
 	cd test && PYTHONPATH=$(CURDIR)/../..:$$PYTHONPATH python test_all_tovhdl.py
-	cd test && PYTHONPATH=$(CURDIR)/../..:$$PYTHONPATH python -m unittest -v test_tovhdl_fixed
