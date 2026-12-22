@@ -2,6 +2,13 @@
 Overview
 ********
 
+This is the manual of MyHDL-numeric, an enhancement of the
+`MyHDL <http://www.myhdl.org>`_ package. It adds numeric types with
+fixed-point numbers (:class:`uintba`, :class:`sintba`, :class:`sfixba`),
+whose arithmetic follows the VHDL ``numeric_std`` and ``fixed_pkg``
+packages, and support for multiple VHDL entities. The rest of the
+manual uses "MyHDL" for the language and the package it is built on.
+
 The goal of the MyHDL project is to empower hardware designers with
 the elegance and simplicity of the Python language.
 

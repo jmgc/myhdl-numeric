@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-# MyHDL documentation build configuration file, created by
+# MyHDL-numeric documentation build configuration file, created by
 # sphinx-quickstart on Wed Dec 19 16:54:56 2012.
 #
 # This file is execfile()d with the current directory set to its containing dir.
@@ -43,7 +43,7 @@ source_suffix = '.rst'
 master_doc = 'index'
 
 # General information about the project.
-project = u'MyHDL'
+project = u'MyHDL-numeric'
 copyright = u'2015, Jan Decaluwe'
 
 # The version info for the project you're documenting, acts as replacement for
@@ -171,7 +171,7 @@ html_use_modindex = False
 #html_file_suffix = None
 
 # Output file base name for HTML help builder.
-htmlhelp_basename = 'MyHDLdoc'
+htmlhelp_basename = 'MyHDL-numericdoc'
 
 
 # -- Options for LaTeX output --------------------------------------------------
@@ -190,7 +190,7 @@ latex_elements = {
 
 # Grouping the document tree into LaTeX files. List of tuples
 # (source start file, target name, title, author, document class [howto/manual]).
-latex_documents = [(u'manual/index', u'MyHDL.tex', u'MyHDL manual', u'Jan Decaluwe', u'manual', True),
+latex_documents = [(u'manual/index', u'MyHDL-numeric.tex', u'MyHDL-numeric manual', u'Jan Decaluwe', u'manual', True),
                   ]
 
 # The name of an image file (relative to this directory) to place at the top of
@@ -219,7 +219,7 @@ latex_documents = [(u'manual/index', u'MyHDL.tex', u'MyHDL manual', u'Jan Decalu
 # One entry per manual page. List of tuples
 # (source start file, name, description, authors, manual section).
 man_pages = [
-    ('index', 'myhdl', u'MyHDL Documentation',
+    ('index', 'myhdl-numeric', u'MyHDL-numeric Documentation',
      [u'Jan Decaluwe'], 1)
 ]
 
@@ -233,8 +233,8 @@ man_pages = [
 # (source start file, target name, title, author,
 #  dir menu entry, description, category)
 texinfo_documents = [
-  ('index', 'MyHDL', u'MyHDL Documentation',
-   u'Jan Decaluwe', 'MyHDL', 'One line description of project.',
+  ('index', 'MyHDL-numeric', u'MyHDL-numeric Documentation',
+   u'Jan Decaluwe', 'MyHDL-numeric', 'MyHDL with VHDL numeric and fixed-point types.',
    'Miscellaneous'),
 ]
 

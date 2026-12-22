@@ -1,17 +1,20 @@
-.. MyHDL documentation master file, created by sphinx-quickstart.py on Thu Mar 20 11:33:23 2008.
+.. MyHDL-numeric documentation master file, created by sphinx-quickstart.py on Thu Mar 20 11:33:23 2008.
    You can adapt this file completely to your liking, but it should at least
    contain the root `toctree` directive.
 
 .. include:: <isonum.txt>
 
-|myhdl-site|_ 
+|project-site|_
 
-.. |myhdl-site| replace:: Back to the main site |raquo|
+.. |project-site| replace:: MyHDL-numeric on GitHub |raquo|
 
-.. _myhdl-site: http://www.myhdl.org
+.. _project-site: https://github.com/jmgc/myhdl-numeric
 
-Welcome to the MyHDL documentation
-==================================
+Welcome to the MyHDL-numeric documentation
+==========================================
+
+MyHDL-numeric is an enhancement of `MyHDL <http://www.myhdl.org>`_ that adds
+numeric types with fixed-point numbers and support for multiple VHDL entities.
 
 
 .. toctree::
