@@ -11,7 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 VHDL = os.path.join(HERE, 'vhdl')
 
 # Design modules here that backends shadow with same-named wrappers
-_SHADOWED = ('dff', 'dff_clkout', 'inc', 'bin2gray', 'fixmac')
+_SHADOWED = ('dff', 'dff_clkout', 'inc', 'bin2gray', 'fixmac', 'scaled_sum')
 
 
 def vhdl(name):
@@ -40,15 +40,22 @@ def myhdl_design(name, attr=None):
     return getattr(mod, attr or name)
 
 
-def convert(name, out, *args, **kwargs):
+def convert(name, out, *args, existing=(), **kwargs):
     """ Convert MyHDL design `name` into directory `out` with toVHDL.
-    Returns the VHDL sources in analysis order (package first). """
+    Returns the VHDL sources in analysis order: the package, then the
+    `existing` hand-written units the design instantiates (vhdl_instance),
+    then the converted design. """
+    from myhdl._block import block_decorator
     os.makedirs(out, exist_ok=True)
-    toVHDL.directory = out
-    try:
-        toVHDL(myhdl_design(name), *args, **kwargs)
-    finally:
-        toVHDL.directory = None
+    design = myhdl_design(name)
+    if isinstance(design, block_decorator):
+        design(*args, **kwargs).convert(hdl='VHDL', path=out)
+    else:
+        toVHDL.directory = out
+        try:
+            toVHDL(design, *args, **kwargs)
+        finally:
+            toVHDL.directory = None
     pck = sorted(os.path.join(out, f) for f in os.listdir(out)
                  if f.startswith('pck_' + name + '_myhdl'))
-    return pck + [os.path.join(out, name + '.vhd')]
+    return pck + list(existing) + [os.path.join(out, name + '.vhd')]
