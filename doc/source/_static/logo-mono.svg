@@ -1,16 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 48" width="520" height="48" role="img" aria-label="MyHDL-numeric">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 244 72" width="244" height="72" role="img" aria-label="MyHDL-numeric">
   <title>MyHDL-numeric</title>
   <!-- sfixba(8, 4, -3): sign bit, four integer bits, binary point, three fraction bits -->
-  <g transform="translate(2,6) scale(1.2)">
-    <rect x="0"   y="0" width="20" height="20" rx="2" fill="currentColor"/>
-    <rect x="24"  y="0" width="20" height="20" rx="2" fill="currentColor"/>
-    <rect x="48"  y="0" width="20" height="20" rx="2" fill="currentColor"/>
-    <rect x="72"  y="0" width="20" height="20" rx="2" fill="currentColor"/>
-    <rect x="96"  y="0" width="20" height="20" rx="2" fill="currentColor"/>
+  <g transform="translate(2,2) scale(1.2)">
+    <rect x="0" y="0" width="20" height="20" rx="2" fill="currentColor"/>
+    <rect x="24" y="0" width="20" height="20" rx="2" fill="currentColor"/>
+    <rect x="48" y="0" width="20" height="20" rx="2" fill="currentColor"/>
+    <rect x="72" y="0" width="20" height="20" rx="2" fill="currentColor"/>
+    <rect x="96" y="0" width="20" height="20" rx="2" fill="currentColor"/>
     <rect x="132" y="0" width="20" height="20" rx="2" fill="currentColor"/>
     <rect x="156" y="0" width="20" height="20" rx="2" fill="currentColor"/>
     <rect x="180" y="0" width="20" height="20" rx="2" fill="currentColor"/>
     <circle cx="124" cy="16" r="4.5" fill="currentColor"/>
   </g>
-  <text x="260" y="35" fill="currentColor" font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="34"><tspan font-weight="700">MyHDL</tspan><tspan font-weight="300" dx="9">numeric</tspan></text>
+  <text x="122" y="62" text-anchor="middle" textLength="238" lengthAdjust="spacing" fill="currentColor" font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="33"><tspan font-weight="700">MyHDL</tspan><tspan font-weight="300" dx="9">numeric</tspan></text>
 </svg>
