@@ -106,6 +106,5 @@ def test_block_vhdl_instance_is_used(tmp_path):
     _inst_block(vhdl_instance="u_inc").convert(hdl='VHDL', path=str(tmp_path))
     code = "\n".join(p.read_text() for p in tmp_path.glob('*.vhd'))
     # the parent instantiates the existing entity; no unit is written for it
-    assert "u_inc : uc_inst_comb" in code
-    assert "use entity work.uc_inst_comb(MyHDL);" in code
+    assert "u_inc : entity work.uc_inst_comb(MyHDL)" in code
     assert "entity uc_inst_comb is" not in code

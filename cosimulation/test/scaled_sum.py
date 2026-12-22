@@ -14,11 +14,11 @@ def scale(clk, x, y):
     def logic():
         y.next = (x * sfixba(0.75, 1, -2)).resize(y)
 
-    y.driven = 'wire'
     return logic
 
 
-scale.vhdl_instance = 'u_scale'
+# the convertor reads the entity header: names, and y is an out port
+scale.vhdl_instance = dict(label='u_scale', source='vhdl/scale.vhd')
 
 
 @block

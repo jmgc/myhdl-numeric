@@ -1640,6 +1640,17 @@ class _ToVHDLConvertor:
         hier = h.hierarchy[:]
         hier.reverse()
 
+        # blocks that stand for existing entities (vhdl_instance): read
+        # their VHDL headers before the ports are inferred
+        from ._vhdl_instance import InstanceInfo
+        external_infos = {}
+        for inst in h.hierarchy:
+            ext = _vhdlInstance(inst)
+            if ext is not None:
+                info = InstanceInfo(ext)
+                info.mark_driven()
+                external_infos[id(inst)] = info
+
         stdLogicPorts = self.std_logic_ports
 
         genHier = _GenerateHierarchy(self.use_generics)
@@ -1693,20 +1704,20 @@ class _ToVHDLConvertor:
             # like a top function
             entity._update()
 
-            external = _vhdlInstance(p_entity)
+            external = external_infos.get(id(p_entity))
             entity.external = external
             if external is not None:
-                # an existing entity: no unit to write; the parent binds
-                # it as entity work.<func>(MyHDL) and labels the instance
-                # with the vhdl_instance label
+                # an existing entity: no unit to write; the parent
+                # instantiates it directly (entity lib.name(arch))
                 if entity.level == 1:
                     raise ToVHDLError(
                         _error.NotSupported,
                         "vhdl_instance on the top block %s: it stands for "
                         "an existing entity, there is nothing to convert"
-                        % external.funcname)
-                entity.vhdl_name = external.funcname
-                entity.architecture.name = "MyHDL"
+                        % external.ext.funcname)
+                external.bind(entity)
+                entity.vhdl_name = external.entity
+                entity.architecture.name = external.architecture
                 self.instance_entity[entity.name] = entity.vhdl_name
                 entity._clean_signals()
                 continue
@@ -2364,6 +2375,8 @@ def _writeCompDecls(f, entity, lib):
     components_entity_names = set()
     for name in components:
         component = components[name]
+        if getattr(component.entity, 'external', None) is not None:
+            continue            # instantiated directly as an entity
         entity_name = component.entity.vhdl_name
         if entity_name in components_entity_names:
             continue
@@ -2446,13 +2459,43 @@ def _unitLabel(unit_name, component, used):
     """ The label of a unit: U_<name>, or the vhdl_instance label of an
     existing entity (with a suffix when the parent has it twice). """
     external = getattr(component.entity, 'external', None)
-    base = external.code if external is not None else f"U_{unit_name}"
+    base = external.label if external is not None else f"U_{unit_name}"
     label, n = base, 0
     while label.upper() in used:
         n += 1
         label = f"{base}_{n}"
     used.add(label.upper())
     return label
+
+
+def _writeExternalUnit(f, label, component):
+    """ An instance of an existing entity (vhdl_instance), by direct
+    entity instantiation, with the generic map and the type conversions
+    that its VHDL header asks for. """
+    info = component.entity.external
+    f.write(f"    {label} : entity {info.library}.{info.entity}"
+            f"({info.architecture})\n")
+    if info.generic_map:
+        f.write("        generic map (" +
+                ",\n                     ".join(
+                    f"{g} => {v}" for g, v in info.generic_map) +
+                "\n                     )\n")
+    items = []
+    for port_name in component.entity.ports_list:
+        port = component.entity.ports_dict[port_name]
+        actual = component.ports_signals_dict[port_name]
+        formal = info.formal.get(port_name, port_name)
+        conv = info.conversion.get(port_name)
+        if conv is not None and actual != 'open':
+            vhdl_mark, mine = conv
+            if port.direction == 'in':
+                items.append(f"{formal} => {vhdl_mark}({actual})")
+            else:
+                items.append(f"{mine}({formal}) => {actual}")
+        else:
+            items.append(f"{formal} => {actual}")
+    f.write("        port map (" + ",\n                  ".join(items) +
+            "\n                  );\n\n")
 
 
 def _writeCompUnits(f, entity):
@@ -2467,6 +2510,9 @@ def _writeCompUnits(f, entity):
                 print("    -- Begin units connection", file=f)
                 print(file=f)
             label = _unitLabel(unit_name, component, used_labels)
+            if getattr(component.entity, 'external', None) is not None:
+                _writeExternalUnit(f, label, component)
+                continue
             f.write(f"    {label} : {entity_name}\n")
             if component.entity.generics:
                 f.write("        generic map (")
