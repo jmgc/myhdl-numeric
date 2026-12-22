@@ -24,6 +24,7 @@ import sys
 import os
 import shlex
 import subprocess
+from copy import deepcopy
 
 from . import CosimulationError
 from ._simulator import _simulator
@@ -41,6 +42,26 @@ _error.TimeZero = "myhdl vpi call when not at time 0"
 _error.NoCommunication = "No signals communicating to myhdl"
 _error.SimulationEnd = "Premature simulation end"
 _error.OSError = "OSError"
+
+
+def _raw(val):
+    """ The bits of a value as an integer: for fixed point, the scaled
+    value (sfixba(1.25, 4, -4) -> 20), not its integer part. """
+    from .numeric._sfixba import sfixba
+    if isinstance(val, sfixba):
+        return val.internal
+    return int(val)
+
+
+def _from_raw(sig, raw):
+    """ A value for sig from the integer bits read from the simulator. """
+    from .numeric._sfixba import sfixba
+    if isinstance(sig._init, sfixba):
+        val = deepcopy(sig._init)
+        val._val = raw
+        val._wrap()
+        return val
+    return raw
 
 
 class Cosimulation:
@@ -164,6 +185,7 @@ class Cosimulation:
                             next |= (-1 << s._nrbits)
                 except ValueError:
                     next = 0
+                next = _from_raw(s, next)
             s.next = next
 
         self._getMode = 0
@@ -177,7 +199,7 @@ class Cosimulation:
         if self._hasChange:
             self._hasChange = 0
             for s in self._fromSigs:
-                v = int(s._val)
+                v = _raw(s._val)
                 # signed support
                 if s._nrbits and v < 0:
                     v += (1 << s._nrbits)
