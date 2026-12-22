@@ -2754,10 +2754,12 @@ class _ConvertAlwaysSeqVisitor(_ConvertVisitor):
             self.writeline()
             self.write("if (%s == %s) begin" % (reset, int(reset.active)))
             self.indent()
-            for s in sigregs:
+            # sorted by name, as in VHDL: the registers come from a set,
+            # whose order changes with the hash seed
+            for s in sorted(sigregs, key=str):
                 self.writeline()
                 self.write("%s <= %s;" % (s, _convertInitVal(s, s._init)))
-            for v in varregs:
+            for v in sorted(varregs, key=lambda v: v[0]):
                 n, reg, init = v
                 self.writeline()
                 self.write("%s = %s;" % (n, _convertInitVal(reg, init)))
