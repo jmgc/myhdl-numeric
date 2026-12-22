@@ -599,7 +599,7 @@ must say how to read them before doing arithmetic or comparing them:
   is clear. It is not a test of the value, for raw bits or for a
   ``uintba`` or ``sintba``, and a string such as ``'1'`` is never found.
 
-For example::
+For example:
 
     >>> bits = concat(True, False, True, True)
     >>> bits
