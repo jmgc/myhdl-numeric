@@ -1569,7 +1569,8 @@ class _ToVHDLConvertor:
         else:
             name = str(self.name)
 
-        version = self.version
+        # 93 and "93" both ask for VHDL-93
+        version = str(self.version)
 
         one_file = bool(self.one_file)
         if 'oneFile' in kwargs:

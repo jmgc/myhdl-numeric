@@ -42,9 +42,12 @@ use ieee.numeric_std_additions.all;
 use ieee.fixed_float_types.all;
 use ieee.fixed_pkg.all;
 """
-    result += """
+    if version != "93":
+        # VHDL-2008
+        result += """
 use std.env.all;
-
+"""
+    result += """
 package pck_myhdl_%(version)s is
 
     function stdl (arg: boolean) return std_logic;
