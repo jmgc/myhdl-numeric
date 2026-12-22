@@ -888,7 +888,8 @@ def _sfixba_mod(self, other):
     high = value._high
     low = min(value._low, self._low)
     result = sfixba(0, high, low)
-    zero_val = ite(l_resize._val >= 0, result.max, result.min)
+    # saturated by the sign of the dividend, as fixed_pkg does
+    zero_val = ite(self._val >= 0, result.max - 1, result.min)
 
     dresult = sfixba(0, min(self._high, value._high) + 1,
                      min(self._low, value._low))
@@ -917,6 +918,29 @@ def _sfixba_mod(self, other):
     result._val = val
     result._wrap()
     result._val = ite(r_resize._val == 0, zero_val, result._val)
+    return result
+
+
+@_patch(sfixba, '__floordiv__')
+def _sfixba_floordiv(self, other):
+    if not _is_sym(self, other):
+        return _orig(sfixba, '__floordiv__')(self, other)
+    if isinstance(other, (int, float)):
+        value = sfixba(other, self)
+    elif isinstance(other, sfixba):
+        value = other
+    elif _isNumeric(other):
+        value = sfixba(other, maths=self)
+    else:
+        return NotImplemented
+    # the floor of the exact quotient; by zero, the floor of the saturated
+    # division
+    low = min(self._low, value._low)
+    result = sfixba(0, max(self._high - value._low + 1, 2), 0)
+    quotient = (self._val << (self._low - low)) // \
+        (value._val << (value._low - low))
+    zero = (self / value).floor()
+    result._val = ite(value._val == 0, zero._val, quotient)
     return result
 
 

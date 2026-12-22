@@ -1989,9 +1989,17 @@ class _ConvertVisitor(_NumericVisitorMixin, ast.NodeVisitor, _ConversionMixin):
         # XXX apparently no signed context required for augmented assigns
         self.visit(node.target)
         self.write(" = ")
-        self.visit(node.target)
-        self.write(" %s " % opmap[type(node.op)])
-        self.visit(node.value)
+        if isinstance(node.op, (ast.FloorDiv, ast.Mod)) and \
+                (self._mayBeNegative(node.target) or
+                 self._mayBeNegative(node.value)):
+            # floors, as Python does: as the binary operator
+            binop = ast.BinOp(left=node.target, op=node.op, right=node.value)
+            binop.signed = getattr(node, 'signed', False)
+            self.floorDivMod(binop)
+        else:
+            self.visit(node.target)
+            self.write(" %s " % opmap[type(node.op)])
+            self.visit(node.value)
         self.write(";")
 
     def visit_Break(self, node, ):

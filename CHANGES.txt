@@ -121,10 +121,29 @@ place.
   target's width ($signed made it self-determined and it overflowed).
 
 * // and % of an int or a signed intbv floor, as in Python, in VHDL
-  (t_floordiv) and in Verilog. The numeric types keep VHDL's "/".
+  (t_floordiv) and in Verilog, //= and %= too. The numeric types keep
+  VHDL's "/".
 
 * toVHDL: a % among the arguments of print is a modulo (it was written as
   two arguments to write and ghdl rejected it).
+
+* and_reduce, or_reduce and xor_reduce work on the bits (xor_reduce was
+  wrong from 5 bits up, and_reduce and or_reduce on negative values).
+
+* sfixba // sfixba is the floor of the exact quotient (the quotient was
+  rounded first), in simulation, VHDL (t_floordiv) and Verilog. By zero,
+  // and % saturate within the format (% gave a value out of range).
+
+* toVHDL: sfixba.resize() passes the overflow and round styles the
+  simulation uses: the value's for resize(high, low), the format's for
+  resize(fmt), the given fixmath for resize(high, low, fixmath), which
+  now converts.
+
+* uintba, sintba and sfixba hash as the number they equal, so equal values
+  are one key in a set or a dict.
+
+* sfixba from a string whose point is not at low warns (it raised
+  AttributeError: a typo in the warning).
 
 * An int wider than the 32-bit HDL integer converts as Python computes it:
   int() of a wide uintba, sintba or sfixba and int literal expressions

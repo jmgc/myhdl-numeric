@@ -501,6 +501,24 @@ saturates like the constructor:
     >>> sfixba(7.5, 4, -4).resize(3, -2)
     sfixba(+0x3.c, high=3, low=-2)
 
+``resize(high, low)`` rounds and saturates with the value's own modes,
+``resize(fmt)`` with those of the format. The result of ``+``, ``-``, ``*``
+and ``/`` has the default modes, as ``fixed_pkg``'s operators do, whatever
+the operands':
+
+    >>> w = sfixba(5.75, 6, -2, fixmath.overflows.wrap,
+    ...            fixmath.roundings.truncate)
+    >>> float(w.resize(3, 0)), float((w + w).resize(3, 0))
+    (-3.0, 3.0)
+
+``//`` gives the floor of the exact quotient, as an integer-valued
+``sfixba``, and ``%`` the matching remainder. Dividing by zero saturates to
+the largest value of the dividend's sign; ``fixed_pkg`` reports it as an
+error in VHDL.
+
+    >>> float(sfixba(3.6875, 8, -4) // sfixba(3.703125, 3, -6))
+    0.0
+
 :meth:`~sfixba.scalb` multiplies by a power of two by moving the binary point, so
 it costs no hardware:
 

@@ -144,6 +144,18 @@ package pck_myhdl_%(version)s is
 
     function floor (arg: sfixed) return sfixed;
 
+    -- the floor of the exact quotient of two sfixed (the quotient is not
+    -- rounded first); an integer or a real in the other's format
+    function t_floordiv (a, b: sfixed) return sfixed;
+
+    function t_floordiv (a: sfixed; b: integer) return sfixed;
+
+    function t_floordiv (a: integer; b: sfixed) return sfixed;
+
+    function t_floordiv (a: sfixed; b: real) return sfixed;
+
+    function t_floordiv (a: real; b: sfixed) return sfixed;
+
     function swap(arg: sfixed) return sfixed;
 
     function c_l2f (arg: std_logic; high: integer; low: integer) return sfixed;
@@ -624,6 +636,44 @@ package body pck_myhdl_%(version)s is
                             fixed_truncate);
         return result;
     end function floor;
+
+    function t_floordiv (a, b: sfixed) return sfixed is
+        constant low: integer := minimum(a'low, b'low);
+        constant width: natural := maximum(a'high, b'high) - low + 2;
+        variable result: sfixed(maximum(a'high - b'low + 1, 1) downto 0);
+        variable n, d, q: signed(width - 1 downto 0);
+    begin
+        if b = 0 then
+            -- saturated, as the division by zero
+            return floor(a / b);
+        end if;
+        n := shift_left(resize(signed(to_slv(a)), width), a'low - low);
+        d := shift_left(resize(signed(to_slv(b)), width), b'low - low);
+        q := t_floordiv(n, d);
+        result := to_sfixed(std_logic_vector(resize(q, result'length)),
+                            result'high, 0);
+        return result;
+    end function t_floordiv;
+
+    function t_floordiv (a: sfixed; b: integer) return sfixed is
+    begin
+        return t_floordiv(a, to_sfixed(b, a'high, a'low));
+    end function t_floordiv;
+
+    function t_floordiv (a: integer; b: sfixed) return sfixed is
+    begin
+        return t_floordiv(to_sfixed(a, b'high, b'low), b);
+    end function t_floordiv;
+
+    function t_floordiv (a: sfixed; b: real) return sfixed is
+    begin
+        return t_floordiv(a, to_sfixed(b, a'high, a'low));
+    end function t_floordiv;
+
+    function t_floordiv (a: real; b: sfixed) return sfixed is
+    begin
+        return t_floordiv(to_sfixed(a, b'high, b'low), b);
+    end function t_floordiv;
 
     function swap(arg: sfixed) return sfixed is
         variable result: sfixed(arg'range);

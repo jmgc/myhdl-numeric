@@ -60,6 +60,24 @@ def bench_int_floor_division():
     return logic
 
 
+@block
+def bench_int_augmented_floor():
+    vals = (-7, 7, -8)
+
+    @instance
+    def logic():
+        x = 0
+        y = 0
+        for i in range(len(vals)):
+            x = vals[i]
+            y = vals[i]
+            yield delay(1)
+            x //= 2
+            y %= -2
+            print(x, y)
+    return logic
+
+
 def test_signed_shift():
     assert verify(bench_signed_shift()) == 0
 
@@ -71,3 +89,6 @@ def test_floor_division():
 def test_int_floor_division():
     assert verify(bench_int_floor_division()) == 0
 
+
+def test_int_augmented_floor():
+    assert verify(bench_int_augmented_floor()) == 0

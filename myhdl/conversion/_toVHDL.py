@@ -3133,10 +3133,6 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 isinstance(right.vhd, vhd_vector):
             vhd_vector.inferBinaryOpCast(node, left, right, op)
         pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
-        if isinstance(node.op, ast.FloorDiv) and \
-                isinstance(node.vhdOri, vhd_sfixed):
-            pre = pre + 'floor('
-            suf = ')' + suf
         if pre == "":
             pre, suf = "(", ")"
         return pre, suf
@@ -3159,9 +3155,13 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
     @staticmethod
     def _floorsLikePython(node):
         """ int and intbv // floors, as in Python; VHDL's "/" truncates.
-        The numeric types keep VHDL's "/", as their Python model does. """
+        uintba and sintba keep VHDL's "/", as their Python model does;
+        sfixba // is the floor of the exact quotient. """
         if not isinstance(node.op, ast.FloorDiv):
             return False
+        if isinstance(node.vhdOri, vhd_sfixed):
+            # sfixba floors the exact quotient as well
+            return True
         if _isNumeric(_valueOf(node.left.obj)) or \
                 _isNumeric(_valueOf(node.right.obj)):
             return False
@@ -3392,18 +3392,21 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         self.visit(left)
         self.write(" := ")
         self.write(pre)
+        floors = not isFunc and self._floorsLikePython(node)
         if isFunc:
             self.write("%s(" % opmap[type(op)])
+        elif floors:
+            self.write("t_floordiv(")
         left_pre, left_suf = self.inferCast(node, left.vhd, left.vhdOri)
         self.write(left_pre)
         self.visit(left)
         self.write(left_suf)
-        if isFunc:
+        if isFunc or floors:
             self.write(", ")
         else:
             self.write(" %s " % opmap[type(op)])
         self.visit(right)
-        if isFunc:
+        if isFunc or floors:
             self.write(")")
         self.write(suf)
         self.write(";")
@@ -3598,9 +3601,12 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 self.visit(node.args[1])
                 if isinstance(node.args[1].vhd, vhd_int):
                     self.write(')-1')
-                for arg in node.args[2:]:
+                if len(node.args) > 2:
                     self.write(sep)
-                    self.visit(arg)
+                    self.visit(node.args[2])
+                modes = _resizeModes(node.args)
+                if modes:
+                    self.write(sep + modes)
             else:
                 for arg in node.args[1:]:
                     self.write(sep)
@@ -4832,6 +4838,29 @@ def _symbolicFixedLiteral(value, size):
     return "to_sfixed(%s, %s, %s)" % (text, vhdl(size[0]), vhdl(size[1]))
 
 
+def _resizeModes(args):
+    """ The overflow and round styles of sfixba.resize(), as the
+    simulation takes them: resize(high, low) the object's, resize(fmt) the
+    format's, resize(high, low, maths) the given ones. Empty for
+    fixed_pkg's defaults (saturate and round). """
+    if len(args) == 4:
+        maths = _valueOf(getattr(args[3], 'obj', None))
+    elif len(args) == 3:
+        maths = _valueOf(getattr(args[0], 'obj', None))
+    else:
+        maths = _valueOf(getattr(args[1], 'obj', None))
+    if not isinstance(maths, (fixmath, sfixba)):
+        return ""
+    if maths.overflow == fixmath.overflows.saturate and \
+            maths.rounding == fixmath.roundings.round:
+        return ""
+    return "%s, %s" % (
+        "fixed_wrap" if maths.overflow == fixmath.overflows.wrap
+        else "fixed_saturate",
+        "fixed_truncate" if maths.rounding == fixmath.roundings.truncate
+        else "fixed_round")
+
+
 def _wideDecimal(node, conv):
     """ The signed width of a value print gives in decimal that an integer
     cannot hold, else 0: a wide Python int, or a numeric value printed
@@ -5750,7 +5779,11 @@ class vhd_sfixed(vhd_type):
             elif isinstance(right.vhd, (vhd_int, vhd_real)):
                 if isinstance(op, (ast.Add, ast.Sub)):
                     left.vhd.size = (ns_high - 1, ns_low)
-                elif isinstance(op, (ast.Mod, ast.FloorDiv, ast.Div)):
+                elif isinstance(op, ast.FloorDiv):
+                    # t_floordiv reads the number in the sfixed's own
+                    # format, as the simulation does
+                    pass
+                elif isinstance(op, (ast.Mod, ast.Div)):
                     left.vhd.size = (ns_high, ns_low)
                 elif isinstance(op, ast.Mult):
                     left.vhd.size = (left.vhd.size[0] + ds_high,
@@ -5764,7 +5797,11 @@ class vhd_sfixed(vhd_type):
             if isinstance(left.vhd, (vhd_int, vhd_real)):
                 if isinstance(op, (ast.Add, ast.Sub)):
                     right.vhd.size = (ns_high - 1, ns_low)
-                elif isinstance(op, (ast.Mod, ast.FloorDiv, ast.Div)):
+                elif isinstance(op, ast.FloorDiv):
+                    # t_floordiv reads the number in the sfixed's own
+                    # format, as the simulation does
+                    pass
+                elif isinstance(op, (ast.Mod, ast.Div)):
                     right.vhd.size = (ns_high, ns_low)
                 elif isinstance(op, ast.Mult):
                     right.vhd.size = (right.vhd.size[0] + ds_high,

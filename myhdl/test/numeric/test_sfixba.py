@@ -1272,5 +1272,75 @@ def test_raw_bits_read_as_twos_complement():
     assert float(sfixba(bitarray('010'), 6, -1)) == 2
 
 
+
+def _exact(value):
+    from fractions import Fraction
+    return Fraction(value._val) * Fraction(2) ** value.low
+
+
+def test_floordiv_is_the_floor_of_the_exact_quotient():
+    # the quotient is not rounded to a precision before the floor
+    from fractions import Fraction
+    rng = random.Random(7)
+    formats = [(8, -4), (4, -3), (6, 0), (3, -6), (10, -1)]
+    for ha, la in formats:
+        for hb, lb in formats:
+            for _ in range(200):
+                a = sfixba(0, ha, la)
+                a._val = rng.randrange(a.min, a.max)
+                b = sfixba(0, hb, lb)
+                b._val = rng.randrange(b.min, b.max)
+                if b._val == 0:
+                    continue
+                q = a // b
+                exact = _exact(a) / _exact(b)
+                assert _exact(q) == exact.numerator // exact.denominator, \
+                    (repr(a), repr(b), repr(q))
+                assert (q.high, q.low) == (max(ha - lb + 1, 2), 0)
+    a = sfixba(3.6875, 8, -4)
+    b = sfixba(3.703125, 3, -6)
+    assert float(a // b) == 0
+    assert float(-a // b) == -1
+    assert float(a // 2) == 1
+    assert float(7 // sfixba(2.5, 4, -2)) == 2
+
+
+def test_modulo_by_zero_saturates_in_range():
+    # as division by zero: the largest value of the format's sign
+    for value in (1.5, -1.5):
+        a = sfixba(value, 4, -2)
+        r = a % sfixba(0, 4, -2)
+        assert r.min <= r._val < r.max
+        q = a / sfixba(0, 4, -2)
+        assert (r._val > 0) == (q._val > 0)
+
+
+
+def test_string_point_mismatch_warns():
+    # a string whose point disagrees with low warns (it raised
+    # AttributeError)
+    import pytest
+    with pytest.warns(RuntimeWarning, match="Decimal point place"):
+        sfixba('01.10', 4, -3)
+
+
+
+def test_equal_values_hash_equal():
+    # a == b implies hash(a) == hash(b), so equal values are one key in a
+    # set or a dict
+    from myhdl import uintba
+    pairs = [(uintba(5, 4), uintba(5, 8)), (uintba(5, 4), 5),
+             (sintba(-3, 4), -3), (sintba(-3, 4), sintba(-3, 8)),
+             (sintba(5, 4), uintba(5, 4)),
+             (sfixba(1.5, 4, -2), 1.5), (sfixba(2, 4, -2), 2),
+             (sfixba(1.5, 4, -2), sfixba(1.5, 6, -4)),
+             (sfixba(-2.25, 4, -2), -2.25), (sfixba(2, 4, 0), uintba(2, 4)),
+             (sfixba(8, 6, 2), 8)]
+    for a, b in pairs:
+        assert a == b, (a, b)
+        assert hash(a) == hash(b), (repr(a), repr(b))
+    assert len({uintba(5, 4), uintba(5, 8), 5}) == 1
+
+
 if __name__ == "__main__":
     unittest.main()

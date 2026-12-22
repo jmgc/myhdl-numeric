@@ -440,4 +440,5 @@ class sintba(bitarray):
         return result
 
     def __hash__(self):
-        return hash((self._val, self._high, 0))
+        # as the int it equals
+        return hash(self._val)

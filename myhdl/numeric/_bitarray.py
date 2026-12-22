@@ -417,10 +417,6 @@ class bitarray:
             module = xdenom - module
         return module
 
-    # hash
-    def __hash__(self):
-        warnings.warn("bitarray objects are unhashable", RuntimeWarning)
-
     # copy methods
     def __copy__(self):
         result = type(self)(self)
@@ -800,32 +796,22 @@ class bitarray:
         number (a uintba). Raw bits are read as two's complement. """
         return self._rawBits(1 if self.is_signed is False else 0)
 
+    def _bits(self):
+        """ The bits as a non-negative int: two's complement for a
+        negative value. """
+        return self._val & ((1 << (self._high - self._low)) - 1)
+
     def and_reduce(self):
-        length = self._high - self._low
-        if length == 0:
-            return True
-        else:
-            return self._val == ((1 << (length)) - 1)
+        """ True if every bit is 1 (VHDL and_reduce). """
+        return self._bits() == (1 << (self._high - self._low)) - 1
 
     def or_reduce(self):
-        length = self._high - self._low
-        if length == 0:
-            return False
-        else:
-            return self._val > 0
+        """ True if any bit is 1 (VHDL or_reduce). """
+        return self._bits() != 0
 
     def xor_reduce(self):
-        length = self._high - self._low
-        val = self._val & ((1 << (length)) - 1)
-
-        while length > 8:
-            length >>= 1
-
-            val ^= val >> length
-
-        val &= 0xf
-
-        return ((0x6996 >> val) & 1) == 1
+        """ True if an odd number of bits are 1 (VHDL xor_reduce). """
+        return bin(self._bits()).count('1') % 2 == 1
 
     def resize(self, *args):
         length = len(args)
@@ -869,4 +855,8 @@ class bitarray:
         return self._val
 
     def __hash__(self):
-        return hash((self._val, self._high, self._low))
+        # equal objects hash equal: raw bits are equal with the same bits
+        # in the same format, a number (uintba) with the same value
+        if type(self) is bitarray:
+            return hash((self._val, self._high, self._low))
+        return hash(self._val)

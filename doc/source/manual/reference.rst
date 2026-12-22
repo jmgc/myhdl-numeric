@@ -644,6 +644,9 @@ introduction.
    more integer bit than the wider operand and the finer of the two
    fraction widths; ``*`` gives the sum of the formats. An :class:`int` or
    :class:`float` operand takes the format of the ``sfixba`` operand.
+   Results have the default :class:`fixmath`. ``//`` gives the floor of
+   the exact quotient; a division by zero saturates to the largest value
+   of the dividend's sign.
    :func:`float` gives the value, and :func:`int` the value rounded to an
    integer. Format specs ``'b'``, ``'o'`` and ``'x'`` print the bits with a
    binary point, e.g. ``format(sfixba(1.25, 4, -4), 'x') == '+1.4'``.
@@ -652,7 +655,8 @@ introduction.
                resize(fmt)
 
       Returns the value in another format, rounding and saturating
-      according to the object's :class:`fixmath`.
+      according to the object's :class:`fixmath` (with *fmt*, the
+      format's). ``resize(high, low, maths)`` takes a :class:`fixmath`.
 
    .. method:: scalb(n)
 

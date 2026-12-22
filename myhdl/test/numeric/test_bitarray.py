@@ -32,7 +32,8 @@ random.seed(2)  # random, but deterministic
 
 import operator
 import warnings
-from myhdl import bitarray, always_comb, Signal, Simulation, StopSimulation
+from myhdl import bitarray, uintba, sintba, always_comb, Signal, Simulation, \
+    StopSimulation
 
 
 def wrap(val, format):
@@ -660,12 +661,29 @@ class TestBitVectorCopy(TestCase):
                   (1, False, True, True),
                   (27, False, True, False),
                   (127, False, True, True),
-                  (511, True, True, False))
+                  (511, True, True, True))
         for value, and_val, or_val, xor_val in values:
             result = bitarray(value, 9, 0)
             self.assertEqual(result.and_reduce(), and_val)
             self.assertEqual(result.or_reduce(), or_val)
             self.assertEqual(result.xor_reduce(), xor_val)
+
+    def testReducesTheBits(self):
+        # the reductions work on the bits, as VHDL's and_reduce, or_reduce
+        # and xor_reduce do: for every width, and for signed values
+        for width in range(1, 11):
+            for bits in range(2 ** width):
+                ones = bin(bits).count('1')
+                signed = bits - 2 ** width if bits >> (width - 1) else bits
+                for value in (bitarray(bits, width, 0),
+                              uintba(bits, width),
+                              sintba(signed, width)):
+                    self.assertEqual(value.and_reduce(), ones == width,
+                                     repr(value))
+                    self.assertEqual(value.or_reduce(), ones > 0,
+                                     repr(value))
+                    self.assertEqual(value.xor_reduce(), ones % 2 == 1,
+                                     repr(value))
 
 
 class TestBitVectorMisc(TestCase):

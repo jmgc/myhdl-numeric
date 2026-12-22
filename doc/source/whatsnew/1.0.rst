@@ -112,10 +112,28 @@ Other changes
   - ``swap`` of a vector whose low index is not 0 converts;
   - in Verilog, a signed shift of an ``intbv`` expression is computed at
     the target's width;
-  - ``//`` and ``%`` of an :class:`int` or a signed ``intbv`` floor, as in
-    Python, in VHDL and in Verilog (the numeric types keep VHDL's ``/``,
-    in simulation as well);
+  - ``//`` and ``%`` (and ``//=``, ``%=``) of an :class:`int` or a signed
+    ``intbv`` floor, as in Python, in VHDL and in Verilog (the numeric
+    types keep VHDL's ``/``, in simulation as well);
   - a ``%`` among the arguments of ``print`` is a modulo in VHDL.
+
+* Fixes in the numeric types' simulation:
+
+  - ``and_reduce``, ``or_reduce`` and ``xor_reduce`` work on the bits, as
+    in VHDL: ``xor_reduce`` was wrong from 5 bits up, and the others on
+    negative values;
+  - ``sfixba // sfixba`` is the floor of the exact quotient; the quotient
+    was rounded first, so ``3.6875 // 3.703125`` gave 1. VHDL computes it
+    the same way (``t_floordiv``);
+  - ``sfixba % 0`` saturates within the format, as ``/`` does; it gave a
+    value out of range;
+  - in VHDL, ``resize()`` rounds and saturates with the modes the
+    simulation uses (the value's, the format's or the given
+    :class:`fixmath`), and a :class:`fixmath` argument converts;
+  - values that compare equal hash equal (``uintba(5, 4)``,
+    ``uintba(5, 8)`` and ``5`` are one key in a set);
+  - an ``sfixba`` from a string whose point is not at *low* warns, instead
+    of raising :exc:`AttributeError`.
 
 * An :class:`int` wider than the 32-bit HDL ``integer`` converts, as
   Python computes it: ``int()`` of a wide ``uintba``, ``sintba`` or

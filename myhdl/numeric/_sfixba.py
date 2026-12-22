@@ -29,6 +29,7 @@ from .._intbv import intbv
 from math import frexp, modf, ldexp, isinf, copysign
 from copy import copy
 import warnings
+from fractions import Fraction
 
 
 class fixmath:
@@ -472,7 +473,7 @@ class sfixba(bitarray):
         if dec_point and (self._low != ba_value.low):
             warnings.warn("Decimal point place in the string is "
                           "different from the one requested: "
-                          "{}, ".fomat(self._low) + value,
+                          "{}, ".format(self._low) + value,
                           RuntimeWarning, stacklevel=2)
 
         ba_length = self._high - self._low
@@ -616,8 +617,10 @@ class sfixba(bitarray):
         ress = args + 1
         result = bitarray(0, arg)
         result[:] = ress[ress.high - 1:0]
+        # overflow: the sign bit changed and the sum is positive (a
+        # positive value rounded past the maximum)
         overflowx = ((arg[arg.high - 1] != ress[ress.high - 2]) and
-                     ress.or_reduce())
+                     ress._val > 0)
         return (result, overflowx)
 
     def _get_max(self):
@@ -827,8 +830,15 @@ class sfixba(bitarray):
             value = sfixba(other, maths=self)
         else:
             return NotImplemented
-        dresult = self / value
-        result = dresult.floor()
+        if value._val == 0:
+            # saturated, as the division by zero
+            return (self / value).floor()
+        # the floor of the exact quotient, in the format floor() gives the
+        # division: the quotient is not rounded first
+        low = min(self._low, value._low)
+        result = sfixba(0, max(self._high - value._low + 1, 2), 0)
+        result._val = (self._val << (self._low - low)) // \
+            (value._val << (value._low - low))
         return result
 
     def __rfloordiv__(self, other):
@@ -871,8 +881,10 @@ class sfixba(bitarray):
         low = min(value._low, self._low)
         result = sfixba(0, high, low)
         if r_resize._val == 0:
-            if l_resize._val >= 0:
-                result._val = result.max
+            # saturated by the sign of the dividend, as the division by
+            # zero (l_resize is its absolute value)
+            if self._val >= 0:
+                result._val = result.max - 1
             else:
                 result._val = result.min
             return result
@@ -1370,4 +1382,7 @@ class sfixba(bitarray):
         return copy(self)
 
     def __hash__(self):
-        return hash((self._val, self._high, self._low))
+        # as the number it equals: an int, a float or another format
+        if self._low >= 0:
+            return hash(self._val << self._low)
+        return hash(Fraction(self._val, 1 << -self._low))
