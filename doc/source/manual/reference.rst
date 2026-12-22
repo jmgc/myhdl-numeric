@@ -7,7 +7,7 @@ Reference
 *********
 
 
-MyHDL is implemented as a Python package called :mod:`myhdl`. This chapter
+MyHDL-numeric is implemented as a Python package called :mod:`myhdl`. This chapter
 describes the objects that are exported by this package.
 
 
@@ -33,12 +33,18 @@ The :class:`Simulation` class
    :class:`Cosimulation` object.  At most one :class:`Cosimulation` object can be
    passed to a :class:`Simulation` constructor.
 
-A :class:`Simulation` object has the following method:
+A :class:`Simulation` object has the following methods:
 
 
-.. method:: Simulation.run([duration])
+.. method:: Simulation.run(duration=None, quiet=0)
 
    Run the simulation forever (by default) or for a specified duration.
+   With *quiet* true, the :exc:`StopSimulation` messages are not printed.
+
+.. method:: Simulation.quit()
+
+   Ends the simulation: closes the VCD trace file and the co-simulation, if
+   any, and clears the signals, so that a new simulation can be started.
 
 
 .. _ref-simsupport:
@@ -64,26 +70,40 @@ Waveform tracing
 ----------------
 
 
-.. function:: traceSignals(func [, *args] [, **kwargs])
+.. function:: traceSignals(inst)
+              traceSignals(func [, *args] [, **kwargs])
 
-   Enables signal tracing to a VCD file for waveform viewing. *func* is a function
-   that returns an instance. :func:`traceSignals` calls *func* under its control
-   and passes *\*args* and *\*\*kwargs* to the call. In this way, it finds the
-   hierarchy and the signals to be traced.
+   Enables signal tracing to a VCD file for waveform viewing. *inst* is a
+   block instance (see :ref:`ref-block`); :func:`traceSignals` finds its
+   hierarchy and the signals to be traced, and returns *inst*. A block
+   instance is usually traced with its :meth:`config_sim` method instead.
 
-   The return value is the same as would be returned by the call ``func(*args,
-   **kwargs)``.  The top-level instance name and the basename of the VCD output
-   filename is ``func.func_name`` by default. If the VCD file exists already, it
-   will be moved to a backup file by attaching a timestamp to it, before creating
-   the new file.
+   In the older form, *func* is a function that returns an instance.
+   :func:`traceSignals` calls *func* under its control, passes *\*args* and
+   *\*\*kwargs* to the call, and returns what the call returns.
 
-   The ``traceSignals`` callable has the following attribute:
+   The top-level instance name and the basename of the VCD output filename
+   is the function name (``func.__name__``) by default. If the VCD file
+   exists already, it will be moved to a backup file by attaching a
+   timestamp to it, before creating the new file.
+
+   The ``traceSignals`` callable has the following attributes:
 
 
    .. attribute:: traceSignals.name
 
       This attribute is used to overwrite the default top-level instance name and the
       basename of the VCD output filename.
+
+   .. attribute:: traceSignals.filename
+
+      This attribute sets the basename of the VCD output filename (without
+      ``.vcd``) only, keeping the top-level instance name. By default it is
+      the top-level instance name.
+
+   .. attribute:: traceSignals.tracelists
+
+      When ``True`` (the default), lists of signals are traced too.
 
    .. attribute:: traceSignals.directory
 
@@ -121,10 +141,10 @@ The :class:`SignalType` type
 Regular signals
 ^^^^^^^^^^^^^^^
 
-.. class:: Signal([val=None] [, delay=0])
+.. class:: Signal([val=None] [, delay=None])
 
    This class is used to construct a new signal and to initialize its value to
-   *val*. Optionally, a delay can be specified.
+   *val*. Optionally, a delay (an :class:`int` ``>= 0``) can be specified.
 
    A :class:`Signal` object has the following attributes:
 
@@ -211,6 +231,20 @@ Regular signals
     decorator.
 
 
+.. class:: Constant(val)
+
+    A signal whose value never changes. It can be read like any signal;
+    assigning to its ``next`` attribute raises :exc:`PermissionError`.
+
+
+.. class:: OpenPort()
+
+    A signal for an output port that is left unconnected, like ``open`` in
+    a VHDL port map. Values assigned to its ``next`` attribute are
+    discarded. In VHDL the port is mapped to ``open``; in Verilog no wire
+    is declared for it. This avoids "driven but not read" warnings.
+
+
 Shadow signals
 ^^^^^^^^^^^^^^
 
@@ -245,8 +279,8 @@ Shadow signals
    The new signal follows the value changes of the signal arguments. The non-signal
    arguments are used to define constant values in the concatenation.
 
-   The value of the signal is a ``bitarray`` (raw bits, from
-   ``myhdl.numeric._bitarray``), whatever the argument types are. It is
+   The value of the signal is a :class:`bitarray` (raw bits), whatever the
+   argument types are, also when the first argument is numeric. It is
    converted to a VHDL ``std_logic_vector``. The rules for raw bits are given
    with :func:`concat`; in particular, arithmetic and comparisons with numbers
    need ``.unsigned()`` or ``.signed()``.
@@ -276,6 +310,18 @@ Shadow signals
 	:class:`SignalType` subclass. In particular, its ``next``
 	attribute can be used to assign a new value to it.
 
+.. class:: Tristate(val [, delay=None])
+
+    A tristate bus as a regular signal: like :class:`TristateSignal`, it
+    resolves the values of its drivers, obtained with ``driver()``, and
+    starts as ``None``. With *delay*, the resolved value follows the
+    drivers after that delay. When more than one driver is not ``None``,
+    a ``BusContentionWarning`` is issued and the value is ``None``.
+
+    .. note::
+
+       In this release assigning a value to a driver of a :class:`Tristate`
+       raises :exc:`TypeError`; use :class:`TristateSignal`.
 
 
 .. _ref-gen:
@@ -438,11 +484,21 @@ Blocks
 ------
 
 .. function:: block(func)
+              block(skipname=True)
 
    The :func:`block` decorator turns a function that returns generators
    (and instances of other blocks) into a block. Calling the decorated
    function elaborates the design and returns a block instance, which can
    be simulated, converted and verified with the methods below.
+
+   :func:`block` can also decorate a method; the instance name is then
+   taken from the class name, or from the object's ``get_instance_ident()``
+   method if it has one. With ``@block(skipname=True)``, the block adds no
+   level of its own to the instance names: its generators and
+   sub-blocks are named as if they belonged to the calling block.
+
+   The decorated function can carry user-defined code for the convertor:
+   see :ref:`ref-conv-user`.
 
    .. method:: run_sim(duration=None, quiet=0)
 
@@ -457,8 +513,9 @@ Blocks
    .. method:: config_sim(trace=False, **kwargs)
 
       Configures the simulation: with *trace* ``True``, signal waveforms
-      are written to a VCD file (*kwargs* are attributes of
-      :func:`traceSignals`, such as ``filename``).
+      are written to a VCD file. *kwargs* are attributes of
+      :func:`traceSignals`, such as ``filename`` or ``directory``; they
+      apply to this trace only.
 
    .. method:: convert(hdl='Verilog', **kwargs)
 
@@ -467,7 +524,8 @@ Blocks
       name. Verilog only: *testbench* (default ``True``) writes a test
       bench module, *trace* makes it dump waveforms, and *timescale*
       defaults to ``'1ns/10ps'``. Other keyword arguments set attributes
-      of :func:`toVerilog` or :func:`toVHDL`.
+      of :func:`toVerilog` or :func:`toVHDL`; these stay set for later
+      conversions.
 
    .. method:: verify_convert()
 
@@ -479,6 +537,26 @@ Blocks
 
       Converts the block instance and checks the converted code with the
       HDL analyzer of :func:`analyze`. Returns ``0`` on success.
+
+   .. attribute:: vhdl_entity_name
+
+      A VHDL entity name for this block instance. The value is lowercased
+      and must be a legal VHDL identifier, otherwise :exc:`ToVHDLError` is
+      raised. In this release the name is checked and stored, but the VHDL
+      convertor does not use it yet: entity names are derived from the
+      block function names.
+
+.. class:: HdlClass
+
+   An abstract base class for describing hardware as a Python class. A
+   subclass defines ``__init__``, which creates its signals and the
+   objects of other :class:`HdlClass` subclasses it contains, and ``hdl()``,
+   a method decorated with ``@block(skipname=True)`` that returns its
+   generators. Inside ``hdl()``, ``self.hdlinstances()`` returns the
+   ``hdl()`` instances of the contained objects (found among the local
+   variables of ``hdl()``, also in lists) together with the local
+   generators. ``obj.convert(**kwargs)`` converts the object, with its
+   signal attributes as ports, like :meth:`convert`.
 
 
 MyHDL data types
@@ -506,12 +584,19 @@ introduction.
    string of ``0`` and ``1`` characters (which also gives the width). In
    place of *high*, another numeric object gives its format. Attributes
    *high* and *low* give the index range, and *min* and *max* the range of
-   values; :func:`len` gives the width.
+   values; :func:`len` gives the width. A value that does not fit wraps; when
+   it has more bits than the width, the constructor also gives a
+   :exc:`RuntimeWarning`.
 
    ``+`` and ``-`` give the width of the wider operand and wrap; ``*`` gives
    the sum of the widths. An :class:`int` operand takes the format of the
-   other operand. Indexing gives a :class:`bool`; slicing gives a ``uintba``
-   of the width of the slice.
+   other operand. Negation of a ``uintba`` raises :exc:`TypeError`.
+   Indexing gives a :class:`bool`; slicing gives a ``uintba`` of the width
+   of the slice.
+
+   ``.unsigned()`` returns a copy, and ``.signed()`` returns a ``uintba``
+   one bit wider with the same value (not a ``sintba``); to read the bits
+   as signed, use ``sintba(u)``.
 
    .. method:: resize(high)
 
@@ -529,9 +614,14 @@ introduction.
 .. class:: sintba(val, high)
 
    A signed (two's complement) integer of *high* bits. Same interface as
-   ``uintba``; :meth:`resize` sign-extends. ``sintba(u)`` of a ``uintba``
-   *u* reads the same bits as signed, and ``uintba(s)`` of a ``sintba``
-   reads them as unsigned.
+   ``uintba``; :meth:`~uintba.resize` sign-extends, and negation and
+   :func:`abs` keep the width. ``sintba(u)`` of a ``uintba`` *u* reads the
+   same bits as signed, and ``uintba(s)`` of a ``sintba`` reads them as
+   unsigned; ``.signed()`` and ``.unsigned()`` of a ``sintba`` return a
+   copy.
+
+   An :class:`int` that has no more bits than the width wraps without a
+   warning: ``sintba(10, 4)`` is ``-6`` and ``sintba(-9, 4)`` is ``7``.
 
    Converted to VHDL ``signed`` and Verilog ``reg signed``.
 
@@ -568,7 +658,8 @@ introduction.
 
    .. method:: abs()
 
-      Returns the absolute value, one integer bit wider.
+      Returns the absolute value, one integer bit wider. ``.unsigned()``
+      returns the same; ``.signed()`` returns a copy.
 
    Converted to VHDL ``sfixed`` (``IEEE.fixed_pkg``) and Verilog
    ``reg signed``.
@@ -586,6 +677,10 @@ introduction.
    by a :class:`ConcatSignal`. ``.unsigned()`` and ``.signed()`` read the
    bits as a ``uintba`` or a ``sintba``. See :func:`concat` for the rules.
    Converted to VHDL ``std_logic_vector`` and Verilog ``reg``.
+
+   Give *low* explicitly, usually ``0``: without it, *low* is not ``0``
+   but *high* minus the number of bits of *val*, so ``bitarray(5, 4)`` is
+   ``bitarray('101', high=4, low=1)``.
 
 .. _ref-intbv:
 
@@ -643,7 +738,7 @@ mutable subtype from an immutable base type.)
 
 An :class:`intbv` object supports the same comparison, numeric, bitwise,
 logical, and conversion operations as :class:`int` objects. See
-http://www.python.org/doc/current/lib/typesnumeric.html for more information on
+https://docs.python.org/3/library/stdtypes.html#numeric-types-int-float-complex for more information on
 such operations. In all binary operations, :class:`intbv` objects can work
 together with :class:`int` objects. For mixed-type numeric operations, the
 result type is an :class:`int`. For mixed-type bitwise
@@ -744,6 +839,16 @@ The :func:`enum` factory function
    Verilog output. The available encodings are ``'binary'``, ``'one_hot'``, and
    ``'one_cold'``.
 
+   The returned type is an instance of :class:`EnumType`, and its items are
+   instances of :class:`EnumItemType`; use them with :func:`isinstance` to
+   check for enumerations.
+
+.. class:: EnumType
+           EnumItemType
+
+   The base types of the enumeration types returned by :func:`enum` and of
+   their items. They are not used to construct objects.
+
 
 .. _ref-model-misc:
 
@@ -789,8 +894,8 @@ useful for hardware description.
    its two's complement bits.
 
    When *base* is a ``uintba``, ``sintba`` or ``sfixba``, the result has the
-   type of *base*. Otherwise the result is a ``bitarray`` (raw bits, from
-   ``myhdl.numeric._bitarray``), not an :class:`intbv`. Raw bits are converted
+   type of *base*. Otherwise the result is a :class:`bitarray` (raw bits),
+   not an :class:`intbv`. Raw bits are converted
    to a VHDL ``std_logic_vector``, and they have no numeric value of their own:
 
    * ``.unsigned()`` and ``.signed()`` read the same bits as a ``uintba`` or a
@@ -801,9 +906,11 @@ useful for hardware description.
      ``^`` with an :class:`int`, :class:`bool`, :class:`intbv` or
      :class:`modbv`. Between raw bits and raw bits or a numeric type, ``&``,
      ``|``, ``^`` and ``~`` work bit by bit.
-   * ``==``, ``!=``, ``<``, ``<=``, ``>``, ``>=``, ``in`` and ``not in`` with
-     an :class:`int`, :class:`bool`, :class:`intbv` or :class:`modbv` raise
-     :exc:`TypeError` in simulation and :exc:`ConversionError` in conversion.
+   * ``==``, ``!=``, ``<``, ``<=``, ``>`` and ``>=`` with an :class:`int`,
+     :class:`bool`, :class:`intbv` or :class:`modbv` raise :exc:`TypeError`
+     in simulation and :exc:`ConversionError` in conversion.
+   * ``in`` and ``not in`` do not raise: they test the bits one by one, so
+     ``1 in bits`` is ``True`` when any bit is set.
    * ``<<`` and ``>>`` by an :class:`int` shift within the width of the bits:
      bits shifted out are lost, the result is not widened as with an
      :class:`intbv`.
@@ -897,23 +1004,28 @@ Conversion
 ----------
 
 
-.. function:: toVerilog(func [, *args] [, **kwargs])
+.. function:: toVerilog(inst)
+              toVerilog(func [, *args] [, **kwargs])
 
      Converts a MyHDL design instance to equivalent Verilog code, and also generates
-     a test bench to verify it. *func* is a function that returns an instance.
-     :func:`toVerilog` calls *func* under its control and passes *\*args* and
-     *\*\*kwargs* to the call.
+     a test bench to verify it. *inst* is a block instance (see
+     :ref:`ref-block`), which is returned; :meth:`convert` calls
+     :func:`toVerilog` this way.
 
-     The return value is the same as would be returned by the call ``func(*args,
-     **kwargs)``. It should be assigned to an instance name.
+     In the older form, *func* is a function that returns an instance.
+     :func:`toVerilog` calls *func* under its control, passes *\*args* and
+     *\*\*kwargs* to the call, and returns what the call returns.
 
      The top-level instance name and the basename of the Verilog output filename is
-     ``func.func_name`` by default.
+     the function name (``func.__name__``) by default.
 
      For more information about the restrictions on convertible MyHDL code, see
      section :ref:`conv-subset` in Chapter :ref:`conv`.
 
-    :func:`toVerilog` has the following attribute:
+    :func:`toVerilog` has the following attributes. *name*, *standard*,
+    *header*, *no_myhdl_header*, *no_testbench*, *trace*,
+    *prefer_blocking_assignments* and *radix* are reset to their defaults
+    after each conversion; the others keep their values.
 
     .. attribute:: toVerilog.name
 
@@ -930,20 +1042,54 @@ Conversion
        This attribute is used to set the timescale in Verilog format. The assigned value
        should be a string. The default timescale is "1ns/10ps".
 
+    .. attribute:: toVerilog.initial_values
 
-.. function:: toVHDL(func[, *args][, **kwargs])
+       When ``True`` (the default), registers are declared with their
+       initial values.
 
-    Converts a MyHDL design instance to equivalent VHDL
-    code. *func* is a function that returns an instance. :func:`toVHDL`
-    calls *func* under its control and passes *\*args* and
-    *\*\*kwargs* to the call.
+    .. attribute:: toVerilog.no_testbench
 
-    The return value is the same as would be returned by the call
-    ``func(*args, **kwargs)``. It can be assigned to an instance name.
-    The top-level instance name and the basename of the Verilog
-    output filename is ``func.func_name`` by default.
+       When ``True``, no test bench module is written. The default is
+       ``False``.
 
-    :func:`toVHDL` has the following attributes:
+    .. attribute:: toVerilog.trace
+
+       When ``True``, the test bench dumps the signal waveforms. The default
+       is ``False``.
+
+    .. attribute:: toVerilog.standard
+
+       The Verilog standard of the output: ``'2001'`` (the default) or
+       ``'1995'``.
+
+    .. attribute:: toVerilog.header
+       :no-index:
+
+       A template string written at the top of the output file. It can
+       use ``$filename``, ``$version`` and ``$date``. Set
+       ``toVerilog.no_myhdl_header`` to ``True`` to leave out the
+       standard MyHDL header.
+
+
+.. function:: toVHDL(inst)
+              toVHDL(func[, *args][, **kwargs])
+
+    Converts a MyHDL design instance to equivalent VHDL code. *inst* is a
+    block instance (see :ref:`ref-block`), which is returned;
+    :meth:`convert` calls :func:`toVHDL` this way.
+
+    In the older form, *func* is a function that returns an instance.
+    :func:`toVHDL` calls *func* under its control, passes *\*args* and
+    *\*\*kwargs* to the call, and returns what the call returns.
+
+    The top-level entity name and the basename of the VHDL output filename
+    is the function name (``func.__name__``) by default. Each block becomes
+    a VHDL entity.
+
+    :func:`toVHDL` has the following attributes. *name*, *header*,
+    *no_myhdl_header*, *no_myhdl_package*, *component_declarations*,
+    *architecture* and *std_logic_ports* are reset to their defaults after
+    each conversion; the others keep their values.
 
     .. attribute:: toVHDL.name
 
@@ -971,8 +1117,51 @@ Conversion
 
        This boolean attribute can be used to have only ``std_logic`` type
        ports on the top-level interface (when ``True``) instead of the
-       default ``signed/unsigned`` types (when ``False``, the default).
+       default ``unsigned``, ``signed`` and ``sfixed`` types (when ``False``,
+       the default).
 
+    .. attribute:: toVHDL.version
+
+       The VHDL version of the output: ``2008`` (the default), or ``93``
+       (``"93"`` also works) for VHDL-93. VHDL-93 output uses the
+       ``IEEE.standard_additions`` and ``IEEE.numeric_std_additions``
+       packages, which are in the ``vhdl`` directory of the distribution,
+       and does not use ``std.env``.
+
+    .. attribute:: toVHDL.use_generics
+
+       When ``True``, constants, ROMs and the integer arguments that set
+       widths become generics of the sub-entities, so that instances that
+       differ only in those values share one entity. The default is
+       ``False``.
+
+    .. attribute:: toVHDL.one_file
+
+       When ``True`` (the default), all entities are written to one file.
+       When ``False``, each entity gets its own file, in a folder named
+       ``<name>_dir`` if no *directory* is given.
+
+    .. attribute:: toVHDL.init_signals
+
+       When ``True`` (the default), signals are declared with their initial
+       values.
+
+    .. attribute:: toVHDL.architecture
+
+       The architecture name. The default is ``"MyHDL"``.
+
+    .. attribute:: toVHDL.use_clauses
+
+       A string written in place of the default ``use`` clause of the MyHDL
+       package, at the start of each entity.
+
+    .. attribute:: toVHDL.header
+       :no-index:
+
+       A template string written at the top of each output file. It can
+       use ``$filename``, ``$version`` and ``$date``. Set
+       ``toVHDL.no_myhdl_header`` to ``True`` to leave out the
+       standard MyHDL header.
 
 
 .. _ref-conv-user:
@@ -981,17 +1170,28 @@ User-defined Verilog and VHDL code
 ----------------------------------
 
 User-defined code can be inserted in the Verilog or VHDL output through
-the use of function attributes. Suppose a function :func:`<func>` defines
-a hardware module. User-defined code can be specified for the function
-with the following function attributes:
+the use of function attributes. Suppose a block function ``<func>``
+defines a hardware module. User-defined code can be specified for it,
+as attributes of the decorated function, with the following attributes:
 
-.. attribute:: <func>.vhdl_code
+.. attribute:: vhdl_code
 
-    A template string for user-defined code in the VHDL output.
+    ``<func>.vhdl_code``: a template string for user-defined code in the
+    VHDL output.
 
-.. attribute:: <func>.verilog_code
+.. attribute:: verilog_code
 
-    A template string for user-defined code in the Verilog output.
+    ``<func>.verilog_code``: a template string for user-defined code in the
+    Verilog output.
+
+.. attribute:: vhdl_instance
+               verilog_instance
+
+    ``<func>.vhdl_instance``, ``<func>.verilog_instance``: an instance
+    label. Instead of code, the convertor writes an instance of an existing
+    entity or module named after the function (in VHDL,
+    ``entity work.<func>(MyHDL)``), with the signal arguments connected
+    by name.
 
 When such a function attribute is defined, the normal conversion
 process is bypassed and the user-defined code is inserted instead.
@@ -999,13 +1199,36 @@ The template strings should be suitable for the standard
 :class:`string.Template` constructor. They can contain interpolation
 variables (indicated by a ``$`` prefix) for all signals in the
 context. Note that the function attribute can be defined anywhere where
-:func:`<func>` is visible, either outside or inside the function
+``<func>`` is visible, either outside or inside the function
 itself.
 
 These function attributes cannot be used with generator functions or
 decorated local functions, as these are not elaborated before
 simulation or conversion.  In other words, they can only be used with
 functions that define structure.
+
+
+.. _ref-conv-errors:
+
+Conversion errors
+-----------------
+
+.. exception:: ConversionError
+
+   Raised when a design cannot be converted. :exc:`ToVerilogError` and
+   :exc:`ToVHDLError` are its subclasses for each convertor.
+
+.. exception:: ToVerilogError
+               ToVHDLError
+
+   Raised by :func:`toVerilog` and :func:`toVHDL`.
+
+.. exception:: ConversionWarning
+               ToVerilogWarning
+               ToVHDLWarning
+
+   Warnings of the convertors, for code that converts but may not behave
+   as intended. The last two derive from :exc:`ConversionWarning`.
 
 
 Conversion output verification
@@ -1026,7 +1249,7 @@ the :mod:`myhdl.conversion` package.
 
 .. function:: verify(func[, *args][, **kwargs])
 
-    Used like :func:`toVHDL()` and  :func:`toVerilog()`. It converts MyHDL code,
+    Used like :func:`~myhdl.toVHDL` and  :func:`~myhdl.toVerilog`. It converts MyHDL code,
     simulates both the MyHDL code and the HDL code and reports any
     differences. The default HDL simulator is GHDL.
 
@@ -1034,12 +1257,15 @@ the :mod:`myhdl.conversion` package.
 
     .. attribute:: verify.simulator
 
-       Used to set the name of the HDL simulator. ``"GHDL"``
-       is the default.
+       Used to set the name of the HDL simulator, as registered (see
+       below). ``"ghdl"`` is the default.
+
+    :func:`verify` also takes a block instance, or a block function with
+    its arguments; :meth:`~myhdl.verify_convert` uses it.
 
 .. function:: analyze(func[, *args][, **kwargs])
 
-    Used like :func:`toVHDL()` and :func:`toVerilog()`. It converts MyHDL code, and analyzes the
+    Used like :func:`~myhdl.toVHDL` and :func:`~myhdl.toVerilog`. It converts MyHDL code, and analyzes the
     resulting HDL.
     Used to verify whether the HDL output is syntactically correct.
 
@@ -1047,7 +1273,7 @@ the :mod:`myhdl.conversion` package.
 
     .. attribute:: analyze.simulator
 
-       Used to set the name of the HDL simulator used to analyze the code. ``"GHDL"``
+       Used to set the name of the HDL simulator used to analyze the code. ``"ghdl"``
        is the default.
 
 
@@ -1060,34 +1286,37 @@ be registered first. This is needed once per simulator.
 A number of HDL simulators are preregistered in the
 MyHDL distribution, as follows:
 
-+-----------------+---------------------------------+
-| Identifier      | Simulator                       |
-+=================+=================================+
-| ``"GHDL"``      | The GHDL VHDL simulator         |
-+-----------------+---------------------------------+
-| ``"vsim"``      | The ModelSim VHDL simulator     |
-+-----------------+---------------------------------+
-| ``"icarus"``    | The Icarus Verilog simulator    |
-+-----------------+---------------------------------+
-| ``"cver"``      | The cver Verilog simulator      |
-+-----------------+---------------------------------+
-| ``"vlog"``      | The Modelsim VHDL simulator     |
-+-----------------+---------------------------------+
++-----------------+-------------------------------------------+
+| Identifier      | Simulator                                 |
++=================+===========================================+
+| ``"ghdl"``      | The GHDL VHDL simulator (VHDL-2008)       |
++-----------------+-------------------------------------------+
+| ``"nvc"``       | The nvc VHDL simulator (VHDL-2008)        |
++-----------------+-------------------------------------------+
+| ``"vcom"``      | The ModelSim/Questa VHDL simulator        |
++-----------------+-------------------------------------------+
+| ``"iverilog"``  | The Icarus Verilog simulator              |
++-----------------+-------------------------------------------+
+| ``"vlog"``      | The ModelSim/Questa Verilog simulator     |
++-----------------+-------------------------------------------+
+| ``"cver"``      | The cver Verilog simulator                |
++-----------------+-------------------------------------------+
 
-Of course, a simulator has to be installed before it can be used.
+The identifiers are case-sensitive. Of course, a simulator has to be installed
+before it can be used.
 
 If another simulator is required, it has to be registered by the user.
-This is done with the function :func:`registerSimulation` that lives
-in the module :mod:`myhdl.conversion._verify`. The same module also has the
+This is done with the function ``registerSimulator()`` that lives
+in the module ``myhdl.conversion._verify``. The same module also has the
 registrations for the predefined simulators.
 
 The verification functions work by comparing the HDL simulator
 output with the MyHDL simulator output. Therefore, they have
 to deal with the specific details of each HDL simulator output,
 which may be somewhat tricky. This is reflected in the interface
-of the :func:`registerSimulation` function. As registration
+of the ``registerSimulator()`` function. As registration
 is rarely needed, this interface is not further described here.
 
-Please refer to the source code in :mod:`myhdl.conversion._verify`
+Please refer to the source code in ``myhdl.conversion._verify``
 to learn how registration works. If you need help, please
 contact the MyHDL community.

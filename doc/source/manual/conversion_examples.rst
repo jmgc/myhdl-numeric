@@ -17,9 +17,9 @@ number of examples. For the concepts of MyHDL conversion,
 read the companion chapter :ref:`conv`.
 
 The HDL code shown in this chapter is the actual output of the
-convertor for these examples. Each converted file starts with a comment
-naming the file, the MyHDL version and the date; those lines are left out
-here.
+convertor for these examples, with blank lines trimmed. Each converted
+file starts with comment lines naming the file, the MyHDL version and the
+date; the file name and date lines are left out here.
 
 .. _conv-usage-seq:
 
@@ -199,7 +199,8 @@ helper.
 Note that the VHDL file refers to a VHDL package called
 ``pck_myhdl_100``. This package contains a number of convenience
 functions that make the conversion easier, and the convertor writes it
-next to the converted file. Each converted design also gets a package of
+next to the converted file, as :file:`pck_inc_myhdl_100.vhd`. Compile it
+before the design. Each converted design also gets a package of
 its own (``pck_inc``) for the types it declares.
 
 
@@ -701,8 +702,6 @@ statements.  Python doesn't have a case statement, but the converter recognizes
 particular if-then-else structures and maps them to case statements. This
 optimization occurs when a variable whose type is an enumerated type is
 sequentially tested against enumeration items in an if-then-else structure.
-Also, the appropriate synthesis pragmas for efficient synthesis are generated in
-the Verilog code.
 
 As a further optimization, function :func:`enum` was enhanced to support
 alternative encoding schemes elegantly, using an additional parameter
@@ -1654,10 +1653,10 @@ simulation. The coefficients are folded into the multiplications:
     always @(posedge clk) begin: FIR_LOGIC
         reg signed [30-1:0] acc;
         if (reset == 1) begin
-            y <= 13'h0;
-            x2 <= 12'h0;
             x1 <= 12'h0;
+            x2 <= 12'h0;
             x3 <= 12'h0;
+            y <= 13'h0;
         end
         else begin
             x1 <= x;
@@ -1740,9 +1739,7 @@ The converted code looks as follows in Verilog:
     wire [7:0] next_count;
     input [7:0] count;
 
-    always @(count) begin: INC_COMB_LOGIC
-        // pass
-    end
+    assign next_count = (count + 1) % 256;
 
     endmodule
 
@@ -1783,10 +1780,7 @@ and as follows in VHDL:
 
         -- Begin process definitions
 
-        LOGIC: process (count) is
-        begin
-            null;
-        end process LOGIC;
+        next_count <= (count + 1) mod 256;
 
         -- End process definitions
 

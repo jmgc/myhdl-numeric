@@ -65,7 +65,7 @@ with :keyword:`yield`::
 Now we get::
 
    >>> generator()
-   <generator object at 0x815d5a8>
+   <generator object generator at 0x10882d9c0>
 
 When a generator function is called, it returns a generator object. A generator
 object supports the iterator protocol, which is an expensive way of saying that
@@ -85,14 +85,15 @@ function on it::
    4
    >>> next(g)
    Traceback (most recent call last):
-     File "<stdin>", line 1, in ?
+     File "<stdin>", line 1, in <module>
    StopIteration
 
 Now we can generate the subsequent values from the for loop on demand, until
 they are exhausted. What happens is that the :keyword:`yield` statement is like
 a :keyword:`return`, except that it is non-fatal: the generator remembers its
 state and the point in the code when it yielded. A higher order agent can decide
-when to get the next value by calling the generator's :func:`next` method. We
+when to get the next value by calling the built-in :func:`next` function on the
+generator. We
 say that generators are :dfn:`resumable functions`.
 
 .. index::

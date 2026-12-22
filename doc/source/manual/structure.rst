@@ -14,10 +14,12 @@ Introduction
 
 Hardware descriptions need to support the concepts of module instantiation and
 hierarchy.  In MyHDL, an instance is recursively defined as being either a
-sequence of instances, or a generator. Hierarchy is modeled by defining
-instances in a higher-level function, and returning them.  The following is a
-schematic example of the basic case. ::
+block instance (the result of calling a function decorated with
+:func:`block`), a generator, or a sequence of instances. Hierarchy is modeled
+by defining instances in a higher-level block function, and returning them.
+The following is a schematic example of the basic case. ::
 
+   @block
    def top(...):
        ...
        instance_1 = module_1(...)
@@ -43,17 +45,21 @@ parameter control. For example::
 
    SLOW, MEDIUM, FAST = range(3)
 
+   @block
+   def slowAndSmall(...):
+       ...
+
+   @block
+   def fastAndLarge(...):
+       ...
+
+   @block
    def top(..., speed=SLOW):
        ...
-       def slowAndSmall():
-          ...
-       ...
-       def fastAndLarge():
-          ...
        if speed == SLOW:
-           return slowAndSmall()
+           return slowAndSmall(...)
        elif speed == FAST:
-           return fastAndLarge()
+           return fastAndLarge(...)
        else:
            raise NotImplementedError
 
@@ -70,6 +76,7 @@ Python lists are easy to create. We can use them to model lists of instances.
 Suppose we have a top module that instantiates a single ``channel`` submodule,
 as follows::
 
+   @block
    def top(...):
 
        din = Signal(0)
@@ -84,10 +91,11 @@ as follows::
 If we wanted to support an arbitrary number of channels, we can use lists of
 signals and a list of instances, as follows::
 
+   @block
    def top(..., n=8):
 
        din = [Signal(0) for i in range(n)]
-       dout = [Signal(0) for in range(n)]
+       dout = [Signal(0) for i in range(n)]
        clk = Signal(bool(0))
        reset = Signal(bool(0))
        channel_inst = [None for i in range(n)]
@@ -143,11 +151,17 @@ code, but shadow signals can do this automatically. For
 example, we can construct a ``request_vector`` as a
 :class:`ConcatSignal` object::
 
-    request_vector = ConcatSignal(*reversed(request_list)
+    request_vector = ConcatSignal(*reversed(request_list))
 
 Note that we reverse the list first. This is done because the index range
 of lists is the inverse of the range of bit vectors.
 By reversing, the indices correspond to the same bit.
+
+The value of a :class:`ConcatSignal` is a :class:`bitarray`, a plain bit
+vector without arithmetic. That is enough for an arbiter that only indexes or
+compares the request bits. If the arbiter needs arithmetic on the vector,
+convert the value where it is used, for example with
+``uintba(request_vector.val)``.
 
 The inverse problem exist for the ``grant_vector``. It would be defined as follows::
 
@@ -178,8 +192,9 @@ may be convenient to assemble  the list of instances automatically. For this
 purpose, MyHDL  provides the function :func:`instances`. Using the first example
 in this section, it is used as follows::
 
-   from myhdl import instances
+   from myhdl import block, instances
 
+   @block
    def top(...):
        ...
        instance_1 = module_1(...)

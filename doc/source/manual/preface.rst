@@ -32,14 +32,16 @@ hardware concurrency. Generators are best described as resumable
 functions.  MyHDL generators are similar to always blocks in Verilog
 and processes in VHDL.
 
-A hardware module is modeled as a function that returns
-generators. This approach makes it straightforward to support features
+A hardware module is modeled as a function, decorated with
+:func:`block`, that returns generators and instances of other modules.
+This approach makes it straightforward to support features
 such as arbitrary hierarchy, named port association, arrays of
 instances, and conditional instantiation.  Furthermore, MyHDL provides
 classes that implement traditional hardware description concepts. It
-provides a signal class to support communication between generators, a
-class to support bit oriented operations, and a class for enumeration
-types.
+provides a signal class to support communication between generators,
+numeric types for bit vectors and their arithmetic (:class:`bitarray`,
+:class:`uintba`, :class:`sintba` and :class:`sfixba`), and a function to
+create enumeration types.
 
 *Simulation and Verification*
 
@@ -51,7 +53,7 @@ Although unit testing is a popular modern software verification technique, it is
 still uncommon in the hardware design world.
 
 MyHDL can also be used as hardware verification language for Verilog
-designs, by co-simulation with traditional HDL simulators.
+and VHDL designs, by co-simulation with traditional HDL simulators.
 
 *Conversion to Verilog and VHDL*
 

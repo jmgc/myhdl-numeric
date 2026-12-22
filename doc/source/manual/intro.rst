@@ -237,8 +237,8 @@ We can create any number of instances by calling the functions with the
 appropriate parameters. Hierarchy can be modeled by defining the instances in a
 higher-level block, and returning them. This pattern can be repeated for an
 arbitrary number of hierarchical levels. Consequently, the general definition of
-a MyHDL instance is recursive: an instance is either a sequence of instances, or
-a generator.
+a MyHDL instance is recursive: an instance is either a block instance, a
+generator, or a sequence of instances.
 
 
 As an example, we will create a higher-level block with four instances of the
@@ -367,11 +367,12 @@ from the following chapters:
 * MyHDL enables the use of modern software verification techniques, such as unit
   testing, on hardware designs. This is the topic of Chapter :ref:`unittest`.
 
-* It is possible to co-simulate MyHDL models with other HDL languages such as
-  Verilog and VHDL. This is described in Chapter :ref:`cosim`.
+* It is possible to co-simulate MyHDL models with designs in other HDL
+  languages: Verilog, and VHDL with GHDL or Questa. This is described in
+  Chapter :ref:`cosim`.
 
-* Last but not least, MyHDL models can be converted to Verilog, providing a path
-  to a silicon implementation. This is the topic of Chapter :ref:`conv`.
+* Last but not least, MyHDL models can be converted to Verilog and VHDL,
+  providing a path to a silicon implementation. This is the topic of Chapter :ref:`conv`.
 
 .. rubric:: Footnotes
 

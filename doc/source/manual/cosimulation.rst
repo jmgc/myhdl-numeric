@@ -2,9 +2,9 @@
 
 .. _cosim:
 
-**************************
-Co-simulation with Verilog
-**************************
+***********************************
+Co-simulation with Verilog and VHDL
+***********************************
 
 
 .. _cosim-intro:
@@ -27,8 +27,16 @@ Technically, verification of a design implemented in another language requires
 co-simulation. MyHDL is  enabled for co-simulation with any HDL simulator that
 has a procedural language interface (PLI). The MyHDL\ side is designed to be
 independent of a particular simulator, On the other hand, for each HDL simulator
-a specific PLI module will have to be written in C. Currently, the MyHDL release
-contains a PLI module for two Verilog simulators: Icarus and Cver.
+a specific PLI module will have to be written in C. The ``cosimulation``
+directory of the distribution contains modules for these simulators:
+
+* Verilog: Icarus (``icarus``), Cver (``cver``), and ModelSim/Questa
+  (``modelsim``, and ``modelsim-win`` for Windows).
+* VHDL: GHDL (``ghdl``), and Questa/ModelSim through the Verilog module
+  and a mixed-language wrapper (``modelsim/test_vhdl``). See
+  :ref:`cosim-impl-vhdl`.
+
+Each directory has a Makefile that builds the module, and tests.
 
 
 .. _cosim-hdl:
@@ -53,8 +61,9 @@ To start, let's recall how the Gray encoder in MyHDL looks like::
 
        @always_comb
        def logic():
-           for i in range(width):
+           for i in range(width-1):
                G.next[i] = B[i+1] ^ B[i]
+           G.next[width-1] = B[width-1]
 
        return logic
 
@@ -283,8 +292,8 @@ Verilog, the PLI is part of the "standard".  However, different simulators
 implement different versions and portions of the standard. Worse yet, the
 behavior of certain PLI callbacks is not defined on some essential points.  As a
 result, one should plan to write or at least customize a specific PLI module for
-any simulator. The release contains a PLI module for the open source Icarus and
-Cver simulators.
+any simulator. The release contains modules for the simulators listed in
+:ref:`cosim-intro`.
 
 This section documents the current approach and status of the PLI module
 implementation and some reflections on future implementations.
@@ -334,12 +343,7 @@ As explained before, co-simulated Verilog should not contain delay statements.
 Ideally, there should be a run-time check to flag non-compliant code. However,
 there is currently no such check in the Icarus module.
 
-The check can be written using the ``cbNextSimTime`` VPI callback in Verilog.
-However, Icarus 0.7 doesn't support this callback. In the meantime, support for
-it has been added to the Icarus development branch.  When Icarus 0.8 is
-released, a check will be added.
-
-In the mean time, just don't do this. It may appear to "work" but it really
+Just don't do this. It may appear to "work" but it really
 won't as events will be missed over the co-simulation interface.
 
 
@@ -375,10 +379,8 @@ of the ``cbReadWriteSync`` callback. The solution will be to introduce new, well
 defined callbacks. From reading some proposals, I conclude that the
 ``cbEndOfSimTime`` callback would provide the required functionality.
 
-The MyHDL project currently has no access to commercial Verilog simulators, so
-progress in co-simulation support depends on external interest and
-participation. Users have reported that they are using MyHDL co-simulation with
-the simulators from Aldec and Modelsim.
+The ``modelsim`` directory has a module for ModelSim and Questa. Users have
+also reported using MyHDL co-simulation with the simulators from Aldec.
 
 
 .. _cosim-impl-syscalls:
@@ -403,28 +405,59 @@ for Python exceptions that cannot be easily explained.
 
 .. _cosim-impl-vhdl:
 
-What about VHDL?
-----------------
+VHDL
+----
 
-It would be nice to have an interface to VHDL simulators such as the Modelsim
-VHDL simulator. Let us summarize the requirements to accomplish that:
+VHDL has no ``$from_myhdl`` and ``$to_myhdl`` tasks. The VHDL
+co-simulation takes the ports of the top-level entity instead, when the
+simulation starts:
 
-* We need a procedural interface to the internals of the simulator.
-* The procedural interface should be a widely used industry standard so that we
-  can reuse the work in several simulators.
-* MyHDL is an open-source project and therefore there should be also be an open-source
-  simulator that implements the procedural interface.
+* ``in`` ports are driven by MyHDL;
+* ``out`` and ``inout`` ports are read back into MyHDL.
 
+The design itself, for instance one converted with :func:`toVHDL`, is
+the top level. The keyword arguments of :class:`Cosimulation` are the
+port names. Ports should be ``std_logic``, ``std_logic_vector``,
+``unsigned``, ``signed``, ``ufixed`` or ``sfixed``. Fixed-point values
+are exchanged as their raw bits: an ``sfixba`` signal and an ``sfixed``
+port of the same bounds carry the same value.
 
-``vpi`` for Verilog matches these requirements. It is a widely used standard
-and is supported by the open-source Verilog simulators Icarus and cver.
+GHDL
+^^^^
 
-However, for VHDL the situation is different. While there exists a standard
-called ``vhpi``, it  much less popular than ``vpi``. Also, to our knowledge
-there is only one credible open source VHDL simulator (GHDL) and it is unclear
-whether it has ``vhpi`` capabilities that are powerful
-enough for MyHDL's purposes.
+The ``ghdl`` module uses the VPI of GHDL; ``make`` in
+``cosimulation/ghdl`` builds :file:`myhdl_vpi.vpi`. Analyse and elaborate
+the design with GHDL first, then run the executable with the module.
+GHDL reports names in lower case, so the keyword arguments must be in
+lower case::
 
+   % ghdl -a --std=08 bin2gray.vhd
+   % ghdl -e --std=08 -o bin2gray bin2gray
 
-Consequently, the development of co-simulation for VHDL is currently on
-hold. For some applications, there is an alternative: see :ref:`conv-testbench`.
+   def bin2gray(B, G, width):
+       cmd = ['./bin2gray', '--vpi=./myhdl_vpi.vpi', '-gwidth=%d' % width]
+       return Cosimulation(cmd, b=B, g=G)
+
+For :func:`toVHDL` output, analyse the generated package
+:file:`pck_*_myhdl_*.vhd` before the design. :func:`toVHDL` turns
+parameters into constants, so there are no generics to set.
+
+One MyHDL time unit is ``MYHDL_GHDL_SCALE`` femtoseconds (an environment
+variable, default 1000000: 1 ns), and MyHDL delta cycles are 1 fs steps in
+GHDL. A ``U``, ``X``, ``W`` or ``-`` bit reads as the initial value of the
+signal, and a ``Z`` as ``None``.
+
+Questa and ModelSim
+^^^^^^^^^^^^^^^^^^^
+
+VPI does not reach VHDL objects in Questa and ModelSim. The helper
+:file:`cosimulation/modelsim/test_vhdl/_questa.py` writes a small Verilog
+wrapper for the VHDL entity, with a reg per input and a wire per output
+that it passes to ``$from_myhdl`` and ``$to_myhdl``, and runs it with the
+Verilog module :file:`myhdl_vpi.so`. This needs a licence that allows
+mixed-language simulation.
+
+The tests in ``cosimulation/ghdl/test`` and
+``cosimulation/modelsim/test_vhdl`` show both flows, on hand-written VHDL
+and on :func:`toVHDL` output. For verification of converted designs
+without co-simulation, see also :ref:`conv-testbench`.

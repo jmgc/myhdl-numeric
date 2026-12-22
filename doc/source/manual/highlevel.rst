@@ -91,6 +91,9 @@ modeled as follows::
            txData = uintba(val, 8)
            yield rs232_tx(tx, txData)
 
+Indexing a bit of a :class:`uintba` returns a :class:`bool`, so the bits are
+printed as ``True`` and ``False``.
+
 .. index:: single: wait; for the completion of a generator
 
 We use the bus-functional procedure call as a clause in a ``yield`` statement.
@@ -106,21 +109,21 @@ When simulating this, we get::
 
    -- Transmitting 0xc5 --
    TX: start bit
-   TX: 1
-   TX: 0
-   TX: 1
-   TX: 0
-   TX: 0
-   TX: 0
-   TX: 1
-   TX: 1
+   TX: True
+   TX: False
+   TX: True
+   TX: False
+   TX: False
+   TX: False
+   TX: True
+   TX: True
    TX: stop bit
    -- Transmitting 0x3a --
    TX: start bit
-   TX: 0
-   TX: 1
-   TX: 0
-   TX: 1
+   TX: False
+   TX: True
+   TX: False
+   TX: True
    ...
 
 We will continue with this example by designing the corresponding UART receiver
@@ -194,30 +197,30 @@ case).  The simulation output shows how the UART procedures run in lockstep::
    -- Transmitting 0xc5 --
    TX: start bit
    RX: start bit
-   TX: 1
-   RX: 1
-   TX: 0
-   RX: 0
-   TX: 1
-   RX: 1
-   TX: 0
-   RX: 0
-   TX: 0
-   RX: 0
-   TX: 0
-   RX: 0
-   TX: 1
-   RX: 1
-   TX: 1
-   RX: 1
+   TX: True
+   RX: True
+   TX: False
+   RX: False
+   TX: True
+   RX: True
+   TX: False
+   RX: False
+   TX: False
+   RX: False
+   TX: False
+   RX: False
+   TX: True
+   RX: True
+   TX: True
+   RX: True
    TX: stop bit
    RX: stop bit
    -- Received 0xc5 --
    -- Transmitting 0x3a --
    TX: start bit
    RX: start bit
-   TX: 0
-   RX: 0
+   TX: False
+   RX: False
    ...
 
 For completeness, we will verify the timeout behavior with a test bench that
@@ -236,10 +239,10 @@ The simulation now stops with a timeout exception after a few transmit cycles::
 
    -- Transmitting 0xc5 --
    TX: start bit
-   TX: 1
-   TX: 0
-   TX: 1
-   StopSimulation: RX time out error
+   TX: True
+   TX: False
+   TX: True
+   <class 'myhdl.StopSimulation'>: RX time out error
 
 Recall that the original generator resumes as soon as one of the forked
 generators returns. In the previous cases, this is just fine, as the transmitter
@@ -266,17 +269,17 @@ previous one is received, potentially creating additional transmission errors::
    TX: start bit
    RX: start bit
    ...
-   TX: 1
-   RX: 1
-   TX: 1
+   TX: True
+   RX: True
+   TX: True
    TX: stop bit
-   RX: 1
+   RX: True
    -- Transmitting 0x3a --
    TX: start bit
    RX: stop bit
    -- Received 0xc5 --
    RX: start bit
-   TX: 0
+   TX: False
 
 It is more likely that we want to characterize the design on a byte by byte
 basis, and align the two generators before transmitting each byte. In MyHDL,
@@ -299,18 +302,18 @@ Now, transmission of a new byte only starts when the previous one is received::
    TX: start bit
    RX: start bit
    ...
-   TX: 1
-   RX: 1
-   TX: 1
+   TX: True
+   RX: True
+   TX: True
    TX: stop bit
-   RX: 1
+   RX: True
    RX: stop bit
    -- Received 0xc5 --
    -- Transmitting 0x3a --
    TX: start bit
    RX: start bit
-   TX: 0
-   RX: 0
+   TX: False
+   RX: False
 
 
 .. _model-mem:
@@ -424,16 +427,18 @@ omitted for clarity)::
 
    Traceback (most recent call last):
    ...
-     File "sparseMemory.py", line 31, in access
+     File "sparseMemory.py", line 59, in access
        dout.next = memory[addr.val]
-   KeyError: Signal(51)
+                   ~~~~~~^^^^^^^^^^
+   KeyError: 51
 
 Similarly, if the ``fifo`` is empty, and we attempt to read from it, we get::
 
    Traceback (most recent call last):
    ...
-     File "fifo.py", line 34, in fifo
+     File "fifo.py", line 68, in access
        dout.next = memory.pop()
+                   ~~~~~~~~~~^^
    IndexError: pop from empty list
 
 Instead of these low level errors, it may be preferable to define errors at the
@@ -617,4 +622,4 @@ following output::
    260: TRY to get item
    260: GOT item 4
    290: TRY to get item
-   StopSimulation: No more events
+   <class 'myhdl.StopSimulation'>: No more events

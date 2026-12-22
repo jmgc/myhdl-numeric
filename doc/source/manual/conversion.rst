@@ -30,8 +30,10 @@ defined as the :dfn:`convertible subset`. This is described
 in detail in :ref:`conv-subset`.
 
 A convertible design can be converted to an equivalent model in Verilog
-or VHDL, using the function :func:`toVerilog` or :func:`toVHDL`  from the MyHDL
-library.
+or VHDL by calling the :meth:`convert` method of an elaborated
+:func:`block` instance (see :ref:`conv-convert`). The functions
+:func:`toVerilog` and :func:`toVHDL` do the same work, and their
+attributes hold the conversion options.
 
 When the design is intended for implementation
 a third-party :dfn:`synthesis tool` is used to compile the Verilog or VHDL
@@ -39,10 +41,91 @@ model into an implementation for an ASIC or FPGA. With this step, there is
 an automated path from a hardware description in Python to an FPGA or ASIC implementation.
 
 The conversion does not start from source files, but from an instantiated design
-that has been *elaborated* by the Python interpreter. The converter uses the
-Python profiler to track the interpreter's operation and to infer the design
-structure and name spaces. It then selectively compiles pieces of source code
-for additional analysis and for conversion.
+that has been *elaborated* by the Python interpreter. The converter walks the
+tree of :func:`block` instances to infer the design structure and name
+spaces. It then selectively compiles pieces of source code for additional
+analysis and for conversion.
+
+
+.. _conv-convert:
+
+Calling the converter
+=====================
+
+An elaborated block instance is converted with its :meth:`convert` method::
+
+   inst = top(clk, reset, dout)
+   inst.convert(hdl='VHDL')
+
+The keyword arguments are:
+
+``hdl``
+   ``'Verilog'`` (the default) or ``'VHDL'``.
+
+``name``
+   The name of the top-level module or entity, and of the output file.
+   It defaults to the name of the block function.
+
+``path``
+   The directory for the output files. It defaults to the current
+   directory.
+
+``testbench``, ``timescale``, ``trace``
+   Verilog only. Whether to write a test bench :file:`tb_<name>.v`
+   (default ``True``), the timescale of the output (default
+   ``'1ns/10ps'``), and whether the test bench dumps waveforms (default
+   ``False``).
+
+Any other keyword sets the attribute of the same name of :func:`toVHDL`
+or :func:`toVerilog`. For VHDL, these include:
+
+``std_logic_ports``
+   Use ``std_logic_vector`` ports instead of ``unsigned``, ``signed`` and
+   ``sfixed`` ones.
+
+``version``
+   The VHDL version of the output: ``2008`` (the default) or ``93``
+   (``"93"`` works as well). See :ref:`conv-vhdl-version`.
+
+``library``, ``use_clauses``, ``component_declarations``, ``header``
+   The library to compile into (default ``work``), extra ``use`` clauses,
+   extra component declarations, and a header comment for the output.
+
+``one_file``
+   Write all entities to one file (the default) or one file per entity.
+
+``use_generics``
+   Write the constants of the sub-entities as generics, so that blocks
+   called with different parameter values share one entity.
+
+``name``, ``header``, ``component_declarations``, ``std_logic_ports``,
+``architecture``, ``no_myhdl_header`` and ``no_myhdl_package`` are reset
+after each conversion; the others, such as ``version``, ``library`` and
+``one_file``, keep their value for later conversions.
+
+VHDL conversion also writes the support package
+:file:`pck_<name>_myhdl_<release>.vhd` next to the design, where
+``<release>`` is the MyHDL release without dots (for example ``100``).
+Compile it before the design.
+
+
+.. _conv-vhdl-version:
+
+VHDL version
+------------
+
+The VHDL output is VHDL-2008 by default: it uses ``std.env`` to end the
+simulation, and ``IEEE.fixed_pkg`` for ``sfixba``.
+
+For tools without VHDL-2008 support, set ``version`` to ``93``::
+
+   inst.convert(hdl='VHDL', version=93)
+
+The output then uses the packages ``standard_additions``,
+``numeric_std_additions``, and, for fixed point, ``fixed_float_types``
+and ``fixed_pkg`` from library ``IEEE``. VHDL-93 compatible
+implementations of them are in the ``vhdl`` directory of the
+distribution; compile them into library ``IEEE`` first.
 
 .. _conv-features:
 
@@ -65,6 +148,11 @@ Arbitrarily complex structure
   the co-operating generators. In other words, there are no restrictions on the
   description of the design structure: Python's full power can be used for that
   purpose. Also, the design hierarchy can be arbitrarily deep.
+
+Hierarchy in VHDL, flat Verilog
+  The VHDL output keeps the hierarchy: each block becomes an entity, and a
+  block that instantiates other blocks instantiates their entities. The
+  Verilog output is a single flat module.
 
 Generator are mapped to Verilog or VHDL constructs
   The converter analyzes the code of each generator and maps it to equivalent
@@ -244,6 +332,10 @@ MyHDL types is summarized in the following table.
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
 | ``list`` of ``sintba``                     | ``array of signed``           | \(4)      | ``reg signed``                | \(4)\(5)  |
 +--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
+| ``list`` of ``sfixba``                     | ``array of sfixed``           | \(4)      | ``reg signed``                | \(4)\(5)  |
++--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
+| ``list`` of ``bitarray``                   | ``array of std_logic_vector`` | \(4)      | ``reg``                       | \(4)\(5)  |
++--------------------------------------------+-------------------------------+-----------+-------------------------------+-----------+
 
 
 Notes:
@@ -271,8 +363,8 @@ Notes:
 
 (6)
    The VHDL ``sfixed`` type is that of ``IEEE.fixed_pkg`` (VHDL-2008, which
-   the convertor emits). For tools without it, the ``vhdl`` directory of
-   the distribution has the VHDL-93 compatible implementation.
+   the convertor emits by default). For VHDL-93 tools, see
+   :ref:`conv-vhdl-version`.
 
 (7)
    Verilog has no fixed-point type. An ``sfixba`` is a ``reg signed`` of its
@@ -348,6 +440,11 @@ converter, possibly qualified with restrictions or usage notes.
   are ``%s`` and ``%d``.
   Justification and width specification are thus not supported.
 
+  An argument can also be an f-string, as in ``print(f"x={x:x}")``, or
+  ``format(x, spec)``. The format specifications without a width are
+  supported: none, ``d``, ``x`` and ``o``, and ``b``, which converts
+  to VHDL but not to Verilog for ``uintba`` and ``sintba``.
+
   Printing without a newline, ``print(arg1, end='')``, is not supported.
 
 
@@ -419,9 +516,10 @@ Lists of signals are useful for many purposes. For example, they make
 it easy to create a repetitive structure. Another application is the
 description of memory behavior.
 
-The convertor output is non-hierarchical. That implies that all
-signals are declared at the top-level in VHDL or Verilog (as VHDL
-signals, or Verilog regs and wires.)  However, some signals that are a
+The Verilog output is non-hierarchical. That implies that all
+signals are declared at the top level, as Verilog regs and wires. In
+VHDL, signals are declared in the entity of the block that creates
+them. However, some signals that are a
 list member at some level in the MyHDL design hierarchy may be used as
 a plain signal at a lower level. For such signals, a choice has to be
 made whether to declare a Verilog memory or VHDL array, or a number of
@@ -701,9 +799,8 @@ Conversion of test benches
 ==========================
 
 After conversion, we obviously want to verify that the VHDL or Verilog
-code works correctly. For Verilog, we can use co-simulation as
-discussed earlier. However, for VHDL, co-simulation is currently
-not supported.
+code works correctly. Co-simulation can be used, with Verilog and with
+VHDL (see :ref:`cosim`).
 
 An alternative is to convert the test bench itself, so that
 both test bench and design can be run in the HDL simulator. Of course,
@@ -738,6 +835,12 @@ the :keyword:`assert` statement.
   self-checking test benches for MyHDL designs. As :keyword:`assert`
   statements are convertible, a whole unit test suite in MyHDL can be
   converted to an equivalent test suite in Verilog and VHDL.
+
+The block methods :meth:`verify_convert` and :meth:`analyze_convert`, and
+the functions :func:`myhdl.conversion.verify` and
+:func:`myhdl.conversion.analyze`, automate this flow: they convert a test
+bench and its design, and simulate or analyze the result in a registered
+HDL simulator, GHDL by default.
 
 Additionally, the same techniques as for synthesizable code can be used
 to master complexity. In particular, any code outside generators
@@ -777,13 +880,14 @@ that it does a meaningful job unless the simulation runs fine.
 Handling hierarchy
 ------------------
 
-Recall that conversion occurs after elaboration. A consequence is that
-the converted output is non-hierarchical. In many cases, this is not an
-issue. The purpose of conversion is to provide a path into a traditional
-design flow by using Verilog and VHDL as a "back-end" format. Hierarchy
-is quite relevant to humans, but much less so to tools.
+Recall that conversion occurs after elaboration. The VHDL output keeps
+the block hierarchy as entities, but the Verilog output is flat. In many
+cases, this is not an issue. The purpose of conversion is to provide a
+path into a traditional design flow by using Verilog and VHDL as a
+"back-end" format. Hierarchy is quite relevant to humans, but much less
+so to tools.
 
-However, in some cases hierarchy is desirable. For example, if you convert
+However, in some cases a separate unit is desirable. For example, if you convert
 a test bench you may prefer to keep its code separate from the design
 under test. In other words, conversion should stop at the design under test
 instance, and insert an instantiation instead.
@@ -808,13 +912,6 @@ Verilog and VHDL integers are 32 bit wide
    :class:`int` is mapped to Verilog
    integers; so for values wider than 32 bit this mapping is
    incorrect.
-
-Synthesis pragmas are specified as Verilog comments.
-   The recommended way to specify synthesis pragmas in Verilog is
-   through attribute lists. However, the Icarus simulator doesn't
-   support them for ``case`` statements (to specify ``parallel_case``
-   and ``full_case`` pragmas). Therefore, the old but deprecated
-   method of synthesis pragmas in Verilog comments is still used.
 
 Inconsistent place of the sensitivity list inferred from ``always_comb``.
    The semantics of ``always_comb``, both in Verilog and MyHDL, is to

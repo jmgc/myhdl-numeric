@@ -170,7 +170,7 @@ specified as a :class:`ResetSignal` object. For example::
     reset = ResetSignal(0, active=0, isasync=True)
 
 The first parameter specifies the initial value. The *active* parameter
-specifies the value on which the reset is active, and the *async*
+specifies the value on which the reset is active, and the *isasync*
 parameter specifies whether it is an asychronous (``True``) or a
 synchronous (``False``) reset. If no reset is needed, you can assign
 ``None`` to the *reset* parameter in the :func:`always_seq` parameter.
@@ -439,8 +439,9 @@ the simulation::
 The method gathers information about the hierarchy and the signals to be
 traced from the block instance. By default, the VCD file is named after the
 top level block. Other keyword arguments, such as ``name``, are passed to the
-tracer: ``tb_fsm.config_sim(trace=True, name="fsm")`` writes the file
-:file:`fsm.vcd`. When the simulation is done, call :meth:`quit_sim` to close
+tracer for this trace only: ``tb_fsm.config_sim(trace=True, name="fsm")``
+writes the file :file:`fsm.vcd`, and a later trace of another block is named
+after its top level block again. When the simulation is done, call :meth:`quit_sim` to close
 the file.
 
 A small test bench for our framing controller example, with signal tracing
@@ -536,8 +537,7 @@ view the waveforms:
 
 Signals are dumped in a suitable format. This format is inferred at the
 :class:`Signal` construction time, from the type of the initial value. In
-particular, :class:`bool` signals are dumped as single bits. (This only works
-starting with Python 2.3, when :class:`bool` has become a separate type).
+particular, :class:`bool` signals are dumped as single bits.
 Likewise, signals of the numeric types (``uintba``, ``sintba``, ``sfixba``,
 ``bitarray``) are dumped as bit vectors. To support the general case, other types of signals are dumped as a
 string representation, as returned by the standard :func:`str` function.

@@ -88,8 +88,10 @@ Wrap-around
 -----------
 
 A value that does not fit is wrapped to the width, as in hardware. A value
-given to the constructor that does not fit also gives a
-:exc:`RuntimeWarning` ("Vector truncated"), as it is usually a mistake:
+given to the constructor that has more bits than the width also gives a
+:exc:`RuntimeWarning` ("Vector truncated"), as it is usually a mistake.
+A ``sintba`` value that has no more bits than the width wraps silently:
+``sintba(10, 4)`` is ``-6``. Arithmetic wraps the same way:
 
     >>> c = uintba(250, 8)
     >>> c += 10
@@ -118,7 +120,8 @@ The result width follows ``numeric_std``:
 
 * ``+`` and ``-`` give the width of the wider operand, and wrap;
 * ``*`` gives the sum of the operand widths, so a product never overflows;
-* ``-`` (negation) and :func:`abs` keep the width.
+* ``-`` (negation) and :func:`abs` of a ``sintba`` keep the width;
+  negating a ``uintba`` raises :exc:`TypeError`.
 
     >>> uintba(5, 8) + uintba(3, 4)
     uintba(0x8, high=8)
@@ -143,7 +146,7 @@ the same type; give an integer constant a format first, e.g.
 is legal, but the result type then depends on the operand order. Make the
 intent explicit by converting one operand (see :ref:`hwtypes-signed`).
 
-To change the width of a value explicitly, use :meth:`resize`. It
+To change the width of a value explicitly, use :meth:`~uintba.resize`. It
 sign-extends a ``sintba``:
 
     >>> uintba(12, 4).resize(8)
@@ -426,7 +429,7 @@ operand:
     sfixba(+0x1.c, high=5, low=-4)
 
 To store a result in a signal or variable of a given format, use
-:meth:`resize`, with a format or with *high* and *low*. It rounds and
+:meth:`~sfixba.resize`, with a format or with *high* and *low*. It rounds and
 saturates like the constructor:
 
     >>> (a * a).resize(a)
@@ -434,7 +437,7 @@ saturates like the constructor:
     >>> sfixba(7.5, 4, -4).resize(3, -2)
     sfixba(+0x3.c, high=3, low=-2)
 
-:meth:`scalb` multiplies by a power of two by moving the binary point, so
+:meth:`~sfixba.scalb` multiplies by a power of two by moving the binary point, so
 it costs no hardware:
 
     >>> float(a.scalb(2))
@@ -473,7 +476,7 @@ A fixed-point design
 A fixed-point filter shows how the formats work together. In the
 following 4-tap FIR filter, the products and the sum grow as needed, so
 nothing overflows inside; only the output is rounded and saturated to its
-format, by :meth:`resize`::
+format, by :meth:`~sfixba.resize`::
 
     from myhdl import block, always_seq, Signal, sfixba
 

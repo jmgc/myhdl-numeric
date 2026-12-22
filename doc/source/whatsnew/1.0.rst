@@ -27,10 +27,10 @@ They convert to VHDL and to Verilog. The VHDL output is VHDL-2008 and uses
 implementation for older tools. Verilog has no such types: the convertor
 writes the arithmetic as Verilog functions that compute the same bits.
 
-:func:`concat` and :class:`ConcatSignal` return raw bits unless the first
-argument is numeric. Raw bits must be read with ``.unsigned()`` or
-``.signed()`` before arithmetic or a comparison with a number; doing
-otherwise raises :exc:`TypeError` (:exc:`ConversionError` in conversion).
+:func:`concat` returns raw bits (a ``bitarray``) unless its first argument
+is numeric; a :class:`ConcatSignal` is always raw bits. Raw bits must be
+read with ``.unsigned()`` or ``.signed()`` before arithmetic or a
+comparison with a number; doing otherwise raises :exc:`TypeError` (:exc:`ConversionError` in conversion).
 
 ``intbv`` and ``modbv`` are deprecated
 ======================================
@@ -56,7 +56,7 @@ The block API
 =============
 
 The ``@block`` API of upstream MyHDL is supported, including ``@block`` on
-methods, ``@block(skipname=True)``, :class:`OpenPort` and ``HdlClass``. A
+methods, ``@block(skipname=True)``, :class:`OpenPort` and :class:`HdlClass`. A
 block instance is simulated with :meth:`run_sim` and converted with
 :meth:`convert` (:ref:`ref-block`). The manual uses it throughout.
 
