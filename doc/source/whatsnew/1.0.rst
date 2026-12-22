@@ -68,6 +68,11 @@ Other changes
 * A list of signals inside an elaborated ``@block`` converts to a memory.
 * ``always_seq`` resets of numeric signals convert to Verilog.
 * ``sfixba`` constants of a block can be used in a generator in VHDL.
+* A block's ``vhdl_entity_name`` names its VHDL entity.
+* ``toVHDL`` resets its one-shot attributes (``name``, ``header``,
+  ``std_logic_ports``, ...) after each conversion, as ``toVerilog`` does,
+  and a Verilog conversion after a VHDL one keeps its memories.
+* Drivers of a :class:`Tristate` can be assigned.
 * The manual teaches the numeric types and the ``@block`` API, and its
   conversion examples are the actual convertor output.
 

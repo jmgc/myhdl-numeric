@@ -318,11 +318,6 @@ Shadow signals
     drivers after that delay. When more than one driver is not ``None``,
     a ``BusContentionWarning`` is issued and the value is ``None``.
 
-    .. note::
-
-       In this release assigning a value to a driver of a :class:`Tristate`
-       raises :exc:`TypeError`; use :class:`TristateSignal`.
-
 
 .. _ref-gen:
 
@@ -542,9 +537,11 @@ Blocks
 
       A VHDL entity name for this block instance. The value is lowercased
       and must be a legal VHDL identifier, otherwise :exc:`ToVHDLError` is
-      raised. In this release the name is checked and stored, but the VHDL
-      convertor does not use it yet: entity names are derived from the
-      block function names.
+      raised. The VHDL convertor names the entity of this instance after
+      it, instead of after the block function. Instances that give the
+      same VHDL text and the same name share one entity; a name given to
+      two different entities raises :exc:`ToVHDLError`. Generated entity
+      names avoid the names set this way.
 
 .. class:: HdlClass
 
