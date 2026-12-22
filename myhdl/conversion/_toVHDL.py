@@ -217,6 +217,19 @@ class _CheckCorrectIdentifier:
 check_correct_identifier = _CheckCorrectIdentifier()
 
 
+def is_basic_identifier(name: str) -> bool:
+    """ True if name is a legal VHDL basic identifier: letters, digits
+    and single underscores, not a reserved word. (check_correct_identifier
+    also accepts names such as mem(0).) """
+    return (re.fullmatch(r'[A-Za-z][A-Za-z0-9_]*', name) is not None and
+            check_correct_identifier(name))
+
+
+def _customEntityName(p_entity):
+    """ The vhdl_entity_name of a block, or None. """
+    return getattr(p_entity, 'vhdl_entity_name', None) or None
+
+
 def make_correct_identifier(name: str, suffix: str) -> str:
     """Return name as a legal VHDL basic identifier.
 
@@ -1648,10 +1661,15 @@ class _ToVHDLConvertor:
         text_names = dict()
         used_names = set()
         self.instance_entity.clear()
+        # names set with vhdl_entity_name: generated names avoid them
+        custom_names = {_customEntityName(p_entity).upper()
+                        for _, p_entity in hierarchy.entities_list
+                        if _customEntityName(p_entity)}
         # the root of the external names of Signal.force/release
         # (toVHDL.name names the files; the top entity keeps its own name)
         _forceRoot[:] = [
-            (_EntitySignature.fromEntityFrame(entity, p_entity.frame).name,
+            (_customEntityName(p_entity) or
+             _EntitySignature.fromEntityFrame(entity, p_entity.frame).name,
              entity)
             for entity, p_entity in hierarchy.entities_list
             if entity.level == 1][:1]
@@ -1712,17 +1730,25 @@ class _ToVHDLConvertor:
             text = resolve_port_tokens(
                 sfile.getvalue(),
                 port_token_names(entity.ports_dict.values()))
-            key = (signature.name, text)
+            custom_name = _customEntityName(p_entity)
+            key = (custom_name or signature.name, text)
             if key in text_names:
                 entity.vhdl_name = text_names[key]
                 self.instance_entity[entity.name] = entity.vhdl_name
                 continue
 
-            entity_name = signature.name
-            suffix = 0
-            while entity_name.upper() in used_names:
-                suffix += 1
-                entity_name = "%s_%d" % (signature.name, suffix)
+            if custom_name:
+                # equal blocks with the same name were merged above
+                if custom_name.upper() in used_names:
+                    raise ToVHDLError(_error.DuplicatedEntity, custom_name)
+                entity_name = custom_name
+            else:
+                entity_name = signature.name
+                suffix = 0
+                while (entity_name.upper() in used_names or
+                       entity_name.upper() in custom_names):
+                    suffix += 1
+                    entity_name = "%s_%d" % (signature.name, suffix)
             used_names.add(entity_name.upper())
             text_names[key] = entity_name
             entity.vhdl_name = entity_name
@@ -1767,8 +1793,10 @@ class _ToVHDLConvertor:
                     _writeFileHeader(vfile, vpath)
                     print(contents, file=vfile)
 
-        for sig in sigs_list:
-            sig._clear()
+        # clean up, as toVerilog does: a later conversion, VHDL or
+        # Verilog, must not see this one's names or one-shot attributes
+        mems = [m for inst in h.hierarchy for m in inst.memdict.values()]
+        self._cleanup(sigs_list, mems)
 
         if isinstance(func, _Block):
             return func
@@ -1805,13 +1833,14 @@ class _ToVHDLConvertor:
 
         full_mems.extend(memlist)
 
-    def _cleanup(self, siglist):
-        # clean up signal names
+    def _cleanup(self, siglist, memlist=()):
+        # clean up signal and memory names
         for sig in siglist:
             sig._clear()
-        #             sig._name = None
-        #             sig._driven = False
-        #             sig._read = False
+        for mem in memlist:
+            mem.name = None
+            for s in mem.mem:
+                s._clear()
 
         # clean up attributes
         self.name = None

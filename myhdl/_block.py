@@ -727,9 +727,9 @@ class _Block:
 
     @vhdl_entity_name.setter
     def vhdl_entity_name(self, value):
-        from .conversion._toVHDL import check_correct_identifier, ToVHDLError
+        from .conversion._toVHDL import is_basic_identifier, ToVHDLError
         name = str(value).lower()
-        if check_correct_identifier(name):
+        if is_basic_identifier(name):
             self._vhdl_entity_name = name
         else:
             raise ToVHDLError("Invalid VHDL entity name: %s" % name)
