@@ -59,6 +59,11 @@ from ..numeric._bitarray import bitarray, _isNumeric, _isIntbv
 
 
 
+def _valueOf(obj):
+    """ The value of a signal, or the object itself. """
+    return obj._init if isinstance(obj, _Signal) else obj
+
+
 def _makeName(n, prefixes, case=None):
     # trim empty prefixes
     prefixes = [p for p in prefixes if p]
@@ -723,10 +728,6 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                 not isinstance(value, sfixba) and \
                 node.attr in ('signed', 'unsigned'):
             node.obj = getattr(type(value), node.attr)
-        # .to_signed() and .to_unsigned(): the number as a sintba or uintba
-        if _isNumeric(value) and not isinstance(value, sfixba) and \
-                node.attr in ('to_signed', 'to_unsigned'):
-            node.obj = getattr(bitarray, node.attr)
         if _isNumeric(obj) or \
                 (isinstance(obj, _Signal) and _isNumeric(obj._init)):
             if node.attr in numeric_attributes_dict:
@@ -895,9 +896,22 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
             node.obj = float(-1.0)
         elif f is delay:
             node.obj = delay(0)
+        elif (f in to_unsigned_methods or f in to_signed_methods) and \
+                len(node.args) != 1:
+            self.raiseError(node, _error.NotSupported,
+                            "%s() takes one argument" % f.__name__)
+        elif f in to_unsigned_methods and \
+                isinstance(_valueOf(self.getVal(node.args[0])), sfixba):
+            # an sfixba: its absolute value, x.abs()
+            arg = node.args[0]
+            node.func = ast.copy_location(
+                ast.Attribute(value=arg, attr='abs', ctx=ast.Load()), node)
+            node.args = []
+            self.visit_Call(node)
+            return
         elif f in raw_bits_methods or f in to_signed_methods or \
                 f in to_unsigned_methods:
-            # the raw bits or the number the method gives: their width
+            # the raw bits or the number the function gives: their width
             node.obj = self.getVal(node)
         elif f == intbv.signed:
             node.obj = int(-1)

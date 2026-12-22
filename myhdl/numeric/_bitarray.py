@@ -790,19 +790,6 @@ class bitarray:
         number (a uintba). Raw bits are read as two's complement. """
         return self._rawBits(1 if self.is_signed is False else 0)
 
-    def to_signed(self):
-        """ The signed value as a sintba: sintba(x.signed()), one bit
-        wider for a uintba so that its value is kept. """
-        from ._sintba import sintba
-        return sintba(self.signed())
-
-    def to_unsigned(self):
-        """ The bits read as an unsigned number, as a uintba of the same
-        width: uintba(x.unsigned()) without the extra leading 0. """
-        from ._uintba import uintba
-        width = self._high - self._low
-        return uintba(self._val & ((1 << width) - 1), width)
-
     def and_reduce(self):
         length = self._high - self._low
         if length == 0:

@@ -12,7 +12,7 @@ from myhdl.test.helpers import restore_converters  # noqa: F401 (fixture)
 pytestmark = pytest.mark.usefixtures('restore_converters')
 
 from myhdl import (ConcatSignal, HdlClass, Signal, intbv, block, always_seq, instances, OpenPort, always_comb,
-                   Constant)
+                   Constant, to_unsigned)
 
 
 class Counter(HdlClass):
@@ -149,7 +149,7 @@ class KakaFonieConcat(KakaFonie):
 
         @always_comb
         def makenoise():
-            if waves.to_unsigned() != 0:
+            if to_unsigned(waves) != 0:
                 self.Noise.next = 1
             else:
                 self.Noise.next = 0

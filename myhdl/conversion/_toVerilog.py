@@ -1958,25 +1958,30 @@ class _ConvertVisitor(_NumericVisitorMixin, ast.NodeVisitor, _ConversionMixin):
             else:
                 self.visit(fn.value)
         elif f in to_signed_methods:
-            # .to_signed(): the value, signed (a leading 0 when unsigned)
-            if fn.value.signed:
-                self.visit(fn.value)
-            elif len(node.obj) > len(fn.value.obj):
+            # to_signed(): the value, signed (a leading 0 when unsigned)
+            arg = node.args[0]
+            if arg.signed:
+                self.visit(arg)
+            elif len(node.obj) > len(arg.obj):
                 self.write("$signed({1'b0, ")
-                self.visit(fn.value)
+                self.visit(arg)
                 self.write("})")
             else:
                 self.write("$signed(")
-                self.visit(fn.value)
+                self.visit(arg)
                 self.write(")")
+            return
         elif f in to_unsigned_methods:
-            # .to_unsigned(): the bits read as unsigned
-            if fn.value.signed:
+            # to_unsigned(): the bits read as unsigned (an sfixba's became
+            # .abs() in the analyzer)
+            arg = node.args[0]
+            if arg.signed:
                 self.write("$unsigned(")
-                self.visit(fn.value)
+                self.visit(arg)
                 self.write(")")
             else:
-                self.visit(fn.value)
+                self.visit(arg)
+            return
         elif f == intbv.signed:
             # note equality comparison; comes from a getattr
             opening, closing = '', ''

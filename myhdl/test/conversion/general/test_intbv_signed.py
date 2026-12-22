@@ -237,12 +237,12 @@ def SignedConcat():
         a[:] = concat(True, True, True)
         assert a == 7
         assert a.signed() == -1
-        assert concat(True, True, True).to_signed() == -1
+        assert to_signed(concat(True, True, True)) == -1
 
         # concat a 3 bit intbv with msb set and two bits
         # Expect a negative number
         b = intbv(5,min=0,max=8)
-        assert concat(b, True, True).to_signed() == -9
+        assert to_signed(concat(b, True, True)) == -9
 
     return logic
 

@@ -3,7 +3,7 @@ simulation, VHDL and Verilog (see test/numeric/test_sign_methods.py). """
 import pytest
 
 from myhdl import (Signal, always_comb, bitarray, block, delay, instance,
-                   sfixba, sintba, uintba)
+                   sfixba, sintba, uintba, to_signed, to_unsigned)
 from myhdl.test.helpers import restore_converters  # noqa: F401 (fixture)
 
 pytestmark = pytest.mark.usefixtures('restore_converters')
@@ -265,15 +265,15 @@ def test_assign_method_verify(kind, method, target):
 def to_methods(x, s, u, neg):
     @always_comb
     def logic():
-        s.next = x.to_signed()
-        u.next = x.to_unsigned()
-        neg.next = x.to_signed() < 0
+        s.next = to_signed(x)
+        u.next = to_unsigned(x)
+        neg.next = to_signed(x) < 0
     return logic
 
 
 @block
 def bench_to_methods(kind):
-    """ .to_signed() and .to_unsigned(): the number directly, as a sintba
+    """ to_signed() and to_unsigned(): the number directly, as a sintba
     (a uintba keeps its value) or as the bits read unsigned. """
     x = _source(kind)
     s = Signal(sintba(0, WIDTH + 2))
@@ -305,3 +305,39 @@ def bench_to_methods(kind):
 @pytest.mark.parametrize('kind', ['bits', 'uintba', 'sintba'])
 def test_to_methods_verify(kind):
     assert bench_to_methods(kind).verify_convert() == 0
+
+
+@block
+def to_functions_sfixba(x, s, u):
+    @always_comb
+    def logic():
+        s.next = to_signed(x)
+        u.next = to_unsigned(x)
+    return logic
+
+
+@block
+def bench_to_functions_sfixba():
+    """ An sfixba: to_signed() keeps it, and to_unsigned() is its absolute
+    value (there is no unsigned fixed-point type). """
+    x = Signal(sfixba(0, 4, -2))
+    s = Signal(sfixba(0, 6, -2))
+    u = Signal(sfixba(0, 6, -2))
+    dut = to_functions_sfixba(x, s, u)
+    stim = tuple(sfixba((r - 32) / 4, 4, -2) for r in range(64))
+    expected = tuple(sfixba(abs(r - 32) / 4, 6, -2) for r in range(64))
+
+    @instance
+    def check():
+        for i in range(64):
+            x.next = stim[i]
+            yield delay(10)
+            print(s, u)
+            assert s == stim[i]
+            assert u == expected[i]
+
+    return dut, check
+
+
+def test_to_functions_sfixba_verify():
+    assert bench_to_functions_sfixba().verify_convert() == 0

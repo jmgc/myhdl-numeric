@@ -46,7 +46,7 @@ class _AttrRefTransformer(ast.NodeTransformer):
         self.generic_visit(node)
 
         reserved = ('next',  'posedge',  'negedge',  'max',  'min',  'val',
-                    'signed', 'unsigned', 'to_signed', 'to_unsigned')
+                    'signed', 'unsigned')
         if node.attr in reserved:
             return node
         elif node.attr in numeric_attributes_dict:

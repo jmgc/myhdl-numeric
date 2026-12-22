@@ -44,6 +44,7 @@ bin -- returns a binary string representation.
        width: padding of the sign-bit is used.
 concat -- function to concat numeric values, bools, bitstrings, Signals
        -- returns a bitarray, or the type of a numeric first argument
+to_signed, to_unsigned -- read a value as a signed or an unsigned number
 instances -- function that returns all instances defined in a function
 always --
 always_comb -- decorator that returns an input-sensitive generator
@@ -170,6 +171,7 @@ from .numeric._bitarray import bitarray
 from .numeric._sintba import sintba
 from .numeric._uintba import uintba
 from .numeric._sfixba import fixmath, sfixba
+from .numeric._signs import to_signed, to_unsigned
 
 from ._tristate import Tristate
 from ._openport import OpenPort
@@ -211,6 +213,8 @@ __all__ = ["bin",
            "sintba",
            "sfixba",
            "fixmath",
+           "to_signed",
+           "to_unsigned",
            "numeric",
            "Tristate",
            "OpenPort",

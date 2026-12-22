@@ -39,9 +39,11 @@ numeric_functions_dict = {bitarray.resize: 'resize',
 # same bits or with a leading 0 (the width of the result tells which)
 raw_bits_methods = (bitarray.signed, bitarray.unsigned)
 
-# .to_signed() and .to_unsigned(): the number as a sintba or a uintba
-to_signed_methods = (bitarray.to_signed,)
-to_unsigned_methods = (bitarray.to_unsigned,)
+# to_signed() and to_unsigned(): the number as a sintba or a uintba (an
+# sfixba: a copy or its absolute value)
+from ._signs import to_signed, to_unsigned
+to_signed_methods = (to_signed,)
+to_unsigned_methods = (to_unsigned,)
 
 numeric_attributes_dict = {'max': int,
                            'min': int,

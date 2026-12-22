@@ -345,13 +345,15 @@ by any constructor gives the unsigned value. For the bits ``1100``:
     >>> sintba(s.signed()), sintba(s.unsigned())
     (sintba(-0x4, high=4), sintba(0xc, high=5))
 
-``.to_signed()`` and ``.to_unsigned()`` do both steps at once:
-``x.to_signed()`` is ``sintba(x.signed())``, and ``x.to_unsigned()`` is the
-bits read as an unsigned number, a ``uintba`` of the same width:
+The functions :func:`to_signed` and :func:`to_unsigned` do both steps at
+once: ``to_signed(x)`` is ``sintba(x.signed())``, and ``to_unsigned(x)``
+is the bits read as an unsigned number, a ``uintba`` of the same width.
+They are functions, not methods, so that a ``bitarray`` never returns its
+own subclasses:
 
-    >>> u.to_signed(), s.to_signed()
+    >>> to_signed(u), to_signed(s)
     (sintba(0xc, high=5), sintba(-0x4, high=4))
-    >>> s.to_unsigned()
+    >>> to_unsigned(s)
     uintba(0xc, high=4)
 
 A numeric value given to a constructor of the other signedness behaves in
@@ -370,8 +372,12 @@ value wraps to it.
 
 An ``sfixba`` is always signed and there is no unsigned fixed-point type:
 its ``.signed()`` returns a copy, its ``.unsigned()`` returns the absolute
-value (see :meth:`sfixba.abs`), and it has no ``.to_signed()`` or
-``.to_unsigned()``.
+value (see :meth:`sfixba.abs`). In the same way, ``to_signed(f)`` is a
+copy and ``to_unsigned(f)`` the absolute value:
+
+    >>> f = sfixba(-1.5, 4, -2)
+    >>> to_signed(f), to_unsigned(f)
+    (sfixba(-0x1.8, high=4, low=-2), sfixba(+0x1.8, high=5, low=-2))
 
 The converted VHDL and Verilog give the same values.
 
@@ -570,7 +576,7 @@ bits: a ``bitarray``. Raw bits have a width but no numeric meaning, so you
 must say how to read them before doing arithmetic or comparing them:
 
 * ``uintba(bits)`` and ``sintba(bits)`` read them as an unsigned or a two's
-  complement number; ``.to_unsigned()`` and ``.to_signed()`` are the same
+  complement number; :func:`to_unsigned` and :func:`to_signed` are the same
   readings. In the converted code they are a cast.
 * :func:`int` gives the unsigned value.
 * Comparing raw bits with a number, or using them in arithmetic, raises
@@ -583,9 +589,9 @@ For example::
     >>> bits = concat(True, False, True, True)
     >>> bits
     bitarray('1011', high=4, low=0)
-    >>> bits.to_unsigned()
+    >>> to_unsigned(bits)
     uintba(0xb, high=4)
-    >>> bits.to_signed()
+    >>> to_signed(bits)
     sintba(-0x5, high=4)
 
 A signal of raw bits is converted to VHDL as ``std_logic_vector``.

@@ -596,17 +596,6 @@ introduction.
    constructor needs to keep the value. ``sintba(u)`` and ``sfixba(u)``
    keep the value of *u* in the same way (see :ref:`hwtypes-signed`).
 
-   .. method:: to_signed()
-
-      Returns the value as a ``sintba`` one bit wider:
-      ``sintba(u.signed())``. Defined on ``sintba`` and :class:`bitarray`
-      too, where the bits are read as two's complement.
-
-   .. method:: to_unsigned()
-
-      Returns the bits read as an unsigned number, as a ``uintba`` of the
-      same width. Defined on ``sintba`` and :class:`bitarray` too.
-
    .. method:: resize(high)
 
       Returns the value with another width (or the format of a numeric
@@ -626,8 +615,8 @@ introduction.
    ``uintba``; :meth:`~uintba.resize` sign-extends, and negation and
    :func:`abs` keep the width. ``sintba(u)`` of a ``uintba`` *u* keeps its
    value, one bit wider. ``.signed()`` returns the bits as raw bits, and
-   ``.unsigned()`` the bits with a leading ``0``; ``.to_signed()`` returns
-   a copy, and ``.to_unsigned()`` the bits read as a ``uintba``.
+   ``.unsigned()`` the bits with a leading ``0``; :func:`to_signed` returns
+   a copy, and :func:`to_unsigned` the bits read as a ``uintba``.
    ``uintba(s)`` of a ``sintba`` reads them in the same way, and a wider
    ``uintba`` adds zeros (see :ref:`hwtypes-signed`).
 
@@ -671,8 +660,8 @@ introduction.
 
       Returns the absolute value, one integer bit wider. ``.unsigned()``
       returns the same; ``.signed()`` returns a copy. There is no
-      unsigned fixed-point type, so ``.to_signed()`` and ``.to_unsigned()``
-      raise :exc:`TypeError`.
+      unsigned fixed-point type, so :func:`to_unsigned` of an ``sfixba``
+      returns the same as ``.unsigned()``, and :func:`to_signed` a copy.
 
    Converted to VHDL ``sfixed`` (``IEEE.fixed_pkg``) and Verilog
    ``reg signed``.
@@ -687,7 +676,7 @@ introduction.
 .. class:: bitarray(val, high, low)
 
    Raw bits with no numeric value, as returned by :func:`concat` and held
-   by a :class:`ConcatSignal`. ``.to_unsigned()`` and ``.to_signed()`` read
+   by a :class:`ConcatSignal`. :func:`to_unsigned` and :func:`to_signed` read
    the bits as a ``uintba`` or a ``sintba``, as ``uintba(bits)`` and
    ``sintba(bits)`` do. See :func:`concat` for the rules.
    Converted to VHDL ``std_logic_vector`` and Verilog ``reg``.
@@ -912,8 +901,8 @@ useful for hardware description.
    not an :class:`intbv`. Raw bits are converted
    to a VHDL ``std_logic_vector``, and they have no numeric value of their own:
 
-   * ``uintba(bits)`` and ``sintba(bits)``, or ``.to_unsigned()`` and
-     ``.to_signed()``, read the same bits as a ``uintba`` or a ``sintba``
+   * ``uintba(bits)`` and ``sintba(bits)``, or :func:`to_unsigned` and
+     :func:`to_signed`, read the same bits as a ``uintba`` or a ``sintba``
      (in the converted code, a cast); use them for arithmetic and for
      comparisons with numbers.
    * ``int()`` gives the unsigned value of the bits.
@@ -938,6 +927,24 @@ useful for hardware description.
 
 :func:`downrange`
 ^^^^^^^^^^^^^^^^^
+
+.. function:: to_signed(x)
+
+   Returns the signed value of *x*: ``sintba(x.signed())`` for raw bits (a
+   :class:`bitarray`), a ``uintba`` (one bit wider, the value kept) or a
+   ``sintba``, and a copy of an ``sfixba``. *x* can be a signal of one of
+   them. See :ref:`hwtypes-signed`.
+
+   It is a function and not a method, so that :class:`bitarray` never
+   returns its own subclasses. In converted code it is a cast.
+
+.. function:: to_unsigned(x)
+
+   Returns the bits of *x* read as an unsigned number, as a ``uintba`` of
+   the same width. There is no unsigned fixed-point type: for an ``sfixba``
+   it returns its absolute value, ``sfixba(x.unsigned())``, one integer
+   bit wider. *x* can be a signal. In converted code it is a cast (an
+   ``abs`` for an ``sfixba``).
 
 .. function:: downrange(high [, low=0])
 

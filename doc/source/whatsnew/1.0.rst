@@ -29,8 +29,8 @@ writes the arithmetic as Verilog functions that compute the same bits.
 
 :func:`concat` returns raw bits (a ``bitarray``) unless its first argument
 is numeric; a :class:`ConcatSignal` is always raw bits. Raw bits must be
-read with ``uintba(...)`` or ``sintba(...)`` (or ``.to_unsigned()`` and
-``.to_signed()``) before arithmetic or a
+read with ``uintba(...)`` or ``sintba(...)`` (or :func:`to_unsigned` and
+:func:`to_signed`) before arithmetic or a
 comparison with a number; doing otherwise raises :exc:`TypeError` (:exc:`ConversionError` in conversion).
 
 ``intbv`` and ``modbv`` are deprecated
@@ -77,8 +77,9 @@ Other changes
 * ``.signed()`` and ``.unsigned()`` of raw bits, ``uintba`` and ``sintba``
   return raw bits that any constructor reads as the signed or unsigned
   value; ``sintba(u)`` of a ``uintba`` keeps its value. The new
-  ``.to_signed()`` and ``.to_unsigned()`` give the number directly, as a
-  ``sintba`` or a ``uintba``. All of them convert, and simulation and the
+  functions :func:`to_signed` and :func:`to_unsigned` give the number
+  directly, as a ``sintba`` or a ``uintba`` (for an ``sfixba``, a copy or
+  its absolute value). All of them convert, and simulation and the
   converted code agree. A ``sintba`` assigned to a
   wider ``uintba`` is zero-extended in VHDL too, as in simulation
   (:ref:`hwtypes-signed`).

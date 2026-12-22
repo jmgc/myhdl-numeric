@@ -3433,12 +3433,13 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             self.write(suf)
             return
         elif f in to_signed_methods or f in to_unsigned_methods:
-            # .to_signed()/.to_unsigned(): the number as signed/unsigned
-            arg = fn.value
+            # to_signed()/to_unsigned(): the number as signed/unsigned
+            # (an sfixba's to_unsigned() became .abs() in the analyzer)
+            arg = node.args[0]
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             self.write(pre)
             if f in to_signed_methods:
-                if isinstance(arg.vhd, vhd_signed):
+                if isinstance(arg.vhd, (vhd_signed, vhd_sfixed)):
                     self.visit(arg)
                 elif isinstance(arg.vhd, vhd_unsigned):
                     self.write("signed(resize(")
@@ -5947,10 +5948,8 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         elif f in raw_bits_methods:
             # raw bits: a std_logic_vector of the width of the result
             node.vhd = vhd_vector(len(node.obj))
-        elif f in to_signed_methods:
-            node.vhd = vhd_signed(len(node.obj))
-        elif f in to_unsigned_methods:
-            node.vhd = vhd_unsigned(len(node.obj))
+        elif f in to_signed_methods or f in to_unsigned_methods:
+            node.vhd = inferVhdlObj(node.obj)
         elif f == intbv.signed:
             # note equality comparison; this comes from a getattr
             node.vhd = vhd_signed(fn.value.vhd.size)

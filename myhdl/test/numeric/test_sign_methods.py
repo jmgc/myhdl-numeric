@@ -14,7 +14,8 @@ reads its bits as unsigned.
 """
 import pytest
 
-from myhdl import Signal, bitarray, intbv, sfixba, sintba, uintba
+from myhdl import Signal, bitarray, intbv, sfixba, sintba, uintba, \
+    to_signed, to_unsigned
 
 WIDTH = 4
 
@@ -119,10 +120,10 @@ def test_sfixba_methods_unchanged():
     assert float(f.unsigned()) == 1.5
 
 
-# to_signed() and to_unsigned(): the number directly
+# to_signed() and to_unsigned(): the number directly, functions not methods
 @pytest.mark.parametrize('name, x, raw', SOURCES, ids=IDS)
 def test_to_signed(name, x, raw):
-    result = x.to_signed()
+    result = to_signed(x)
     assert type(result) is sintba
     assert repr(result) == repr(sintba(x.signed()))
     assert int(result) == _value(name, 'signed', raw)
@@ -130,13 +131,40 @@ def test_to_signed(name, x, raw):
 
 @pytest.mark.parametrize('name, x, raw', SOURCES, ids=IDS)
 def test_to_unsigned(name, x, raw):
-    result = x.to_unsigned()
+    result = to_unsigned(x)
     assert type(result) is uintba
     # the bits read as unsigned, in the same width
     assert repr(result) == repr(uintba(raw, WIDTH))
 
 
-@pytest.mark.parametrize('method', ['to_signed', 'to_unsigned'])
-def test_sfixba_has_no_to_methods(method):
+def test_to_functions_are_not_methods():
+    assert not hasattr(bitarray, 'to_signed')
+    assert not hasattr(bitarray, 'to_unsigned')
+
+
+@pytest.mark.parametrize('value', [-2.25, -1.5, 0.0, 1.75])
+def test_to_signed_sfixba_copy(value):
+    f = sfixba(value, 4, -2)
+    assert repr(to_signed(f)) == repr(f)
+
+
+@pytest.mark.parametrize('value', [-2.25, -1.5, 0.0, 1.75])
+def test_to_unsigned_sfixba_abs(value):
+    f = sfixba(value, 4, -2)
+    result = to_unsigned(f)
+    assert type(result) is sfixba
+    assert repr(result) == repr(f.unsigned())
+    assert float(result) == abs(value)
+    assert (result.high, result.low) == (5, -2)
+
+
+def test_to_functions_read_signals():
+    s = Signal(sintba(-4, WIDTH))
+    assert repr(to_signed(s)) == repr(sintba(-4, WIDTH))
+    assert repr(to_unsigned(s)) == repr(uintba(12, WIDTH))
+
+
+@pytest.mark.parametrize('fn', [to_signed, to_unsigned])
+def test_to_functions_reject_others(fn):
     with pytest.raises(TypeError):
-        getattr(sfixba(1.5, 4, -2), method)()
+        fn(3)
