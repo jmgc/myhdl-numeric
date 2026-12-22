@@ -77,7 +77,8 @@ from ..conversion._misc import _error, _kind, _context, \
 from ..conversion._toVHDLPackage import _package
 from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
 from ..numeric._conversion import numeric_types, numeric_functions_dict, \
-    numeric_attributes_dict, signed_reads, unsigned_reads, sign_extensions
+    numeric_attributes_dict, raw_bits_methods, \
+    to_signed_methods, to_unsigned_methods
 from ..numeric._sfixba import sfixba, fixmath
 from ..numeric._sintba import sintba
 from ..numeric._uintba import uintba
@@ -2859,10 +2860,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             elif isinstance(ori, vhd_vector):
                 if vhd.size == ori.size:
                     pre, suf = "unsigned(", ")"
-                elif vhd.size > ori.size:
-                    pre, suf = "resize(unsigned(", f"), {vhd.size})"
                 else:
-                    self.raiseError(node, _error.InconsistentType, f"Vector size mismatch {vhd.size} != {ori.size}")
+                    # zero-extended or truncated, as in simulation
+                    pre, suf = "resize(unsigned(", f"), {vhd.size})"
             elif isinstance(ori, vhd_std_logic):
                 pre, suf = "c_l2u(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_nat):
@@ -2887,9 +2887,11 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 if vhd.size == ori.size:
                     pre, suf = "signed(", ")"
                 elif vhd.size > ori.size:
+                    # two's complement, sign-extended, as in simulation
                     pre, suf = "resize(signed(", f"), {vhd.size})"
                 else:
-                    self.raiseError(node, _error.InconsistentType, f"Vector size mismatch {vhd.size} != {ori.size}")
+                    # truncated, as in simulation
+                    pre, suf = "signed(resize(unsigned(", f"), {vhd.size}))"
             elif isinstance(ori, vhd_std_logic):
                 pre, suf = "c_l2s(", ", %s)" % vhdl(vhd.size)
             else:
@@ -2922,9 +2924,14 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             elif isinstance(ori, vhd_vector):
                 if vhd.size[0] + 1 == ori.size and vhd.size[1] == 0:
                     pre, suf = "sfixed(", ")"
+                elif vhd.trunc or ori.trunc:
+                    # raw bits read as two's complement, as sfixba(bits) does
+                    pre, suf = "t_s2f(signed(", "), %s, %s)" % \
+                                             (vhdl(vhd.size[0]), vhdl(vhd.size[1]))
                 else:
-                    self.raiseError(node, _error.InconsistentType,
-                                    f"Vector size mismatch {vhd.size[0] + 1} != {ori.size} or {vhd.size[1]} != 0")
+                    pre, suf = "c_s2f(signed(", "), %s, %s, %s, %s)" % \
+                                             (vhdl(vhd.size[0]), vhdl(vhd.size[1]),
+                                              vhd.overflow, vhd.rounding)
             elif isinstance(ori, vhd_std_logic):
                 pre, suf = "c_l2f(", ", %s, %s)" % (vhdl(vhd.size[0]),
                                                     vhdl(vhd.size[1]))
@@ -3407,38 +3414,57 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             self.visit(arg)
             self.write(post)
             return
-        elif f in sign_extensions:
-            # uintba.signed(): a sign bit keeps the value
+        elif f in raw_bits_methods:
+            # .signed()/.unsigned(): raw bits, the same or with a leading 0
+            arg = fn.value
+            pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
+            width = node.vhdOri.size
+            self.write(pre)
+            if width > arg.vhd.size:
+                self.write("std_logic_vector(resize(unsigned(")
+                self.visit(arg)
+                self.write(f"), {width}))")
+            elif type(arg.vhd) is vhd_vector:
+                self.visit(arg)
+            else:
+                self.write("std_logic_vector(")
+                self.visit(arg)
+                self.write(")")
+            self.write(suf)
+            return
+        elif f in to_signed_methods or f in to_unsigned_methods:
+            # .to_signed()/.to_unsigned(): the number as signed/unsigned
             arg = fn.value
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             self.write(pre)
-            self.write("c_u2s(")
-            self.visit(arg)
-            self.write(f", {node.vhdOri.size})")
+            if f in to_signed_methods:
+                if isinstance(arg.vhd, vhd_signed):
+                    self.visit(arg)
+                elif isinstance(arg.vhd, vhd_unsigned):
+                    self.write("signed(resize(")
+                    self.visit(arg)
+                    self.write(f", {node.vhdOri.size}))")
+                else:
+                    self.write("signed(")
+                    self.visit(arg)
+                    self.write(")")
+            else:
+                if isinstance(arg.vhd, vhd_unsigned):
+                    self.visit(arg)
+                else:
+                    self.write("unsigned(")
+                    self.visit(arg)
+                    self.write(")")
             self.write(suf)
             return
-        elif f == intbv.signed or f in signed_reads:
+        elif f == intbv.signed:
             # note equality comparison; this call comes from a getattr
             arg = fn.value
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             opening, closing = '', ''
             # a plain bitarray may be a std_logic_vector: cast it as well
-            if isinstance(arg.vhd, vhd_unsigned) or \
-                    (f in signed_reads and type(arg.vhd) is vhd_vector):
+            if isinstance(arg.vhd, vhd_unsigned):
                 opening, closing = "signed(", ")"
-            self.write(pre)
-            self.write(opening)
-            self.visit(arg)
-            self.write(closing)
-            self.write(suf)
-            return
-        elif f in unsigned_reads:
-            # this call comes from a getattr
-            arg = fn.value
-            pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
-            opening, closing = '', ''
-            if isinstance(arg.vhd, vhd_signed) or type(arg.vhd) is vhd_vector:
-                opening, closing = "unsigned(", ")"
             self.write(pre)
             self.write(opening)
             self.visit(arg)
@@ -5918,14 +5944,16 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
             node.vhd = vhd_int()
         elif f is now:
             node.vhd = vhd_nat()
-        elif f in sign_extensions:
-            node.vhd = vhd_signed(fn.value.vhd.size + 1)
-        elif f == intbv.signed or f in signed_reads:
+        elif f in raw_bits_methods:
+            # raw bits: a std_logic_vector of the width of the result
+            node.vhd = vhd_vector(len(node.obj))
+        elif f in to_signed_methods:
+            node.vhd = vhd_signed(len(node.obj))
+        elif f in to_unsigned_methods:
+            node.vhd = vhd_unsigned(len(node.obj))
+        elif f == intbv.signed:
             # note equality comparison; this comes from a getattr
             node.vhd = vhd_signed(fn.value.vhd.size)
-        elif f in unsigned_reads:
-            # this comes from a getattr
-            node.vhd = vhd_unsigned(fn.value.vhd.size)
         elif hasattr(node, 'tree'):
             v = _AnnotateTypesVisitor(node.tree)
             v.visit(node.tree)

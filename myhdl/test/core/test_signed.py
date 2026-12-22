@@ -225,12 +225,13 @@ class TestIntbvSigned:
 
         # concat 3 bits
         # Expect the signed function to return a negative value
-        a = concat(True, True, True).signed()
+        # .signed() gives raw bits: sintba reads them
+        a = sintba(concat(True, True, True).signed())
         assert a == -1
 
         # concate a 3 bit intbv with msb set and two bits
         # Expect a negative number
-        b = concat(intbv(5,min=0,max=8), True, True).signed()
+        b = sintba(concat(intbv(5,min=0,max=8), True, True).signed())
         assert b == -9
 
     def checkInvariants(self, a):

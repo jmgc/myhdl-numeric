@@ -78,19 +78,23 @@ def test_concat_returns_bitarray():
 
 
 def test_bitarray_signed_unsigned_reinterpret():
+    # raw bits: the constructor reads them
     b = bitarray(7, 3, 0)
-    assert repr(b.signed()) == 'sintba(-0x1, high=3)'
-    assert repr(b.unsigned()) == 'uintba(0x7, high=3)'
-    assert concat(True, True, True).signed() == -1
-    assert concat(intbv(5, min=0, max=8), True, True).signed() == -9
+    assert repr(b.signed()) == "bitarray('111', high=3, low=0)"
+    assert repr(b.unsigned()) == "bitarray('0111', high=4, low=0)"
+    assert repr(sintba(b.signed())) == 'sintba(-0x1, high=3)'
+    assert repr(sintba(b.unsigned())) == 'sintba(0x7, high=4)'
+    assert sintba(concat(True, True, True).signed()) == -1
+    assert sintba(concat(intbv(5, min=0, max=8), True, True).signed()) == -9
 
 
 def test_numeric_signed_unsigned():
-    assert repr(uintba(7, 3).signed()) == 'uintba(0x7, high=4)'
-    assert repr(uintba(7, 3).unsigned()) == 'uintba(0x7, high=3)'
-    assert repr(sintba(-1, 3).signed()) == 'sintba(-0x1, high=3)'
-    # the bits read as an unsigned number
-    assert repr(sintba(-1, 3).unsigned()) == 'uintba(0x7, high=3)'
+    # raw bits, with a leading 0 when the number is not negative
+    assert repr(uintba(7, 3).signed()) == "bitarray('0111', high=4, low=0)"
+    assert repr(uintba(7, 3).unsigned()) == "bitarray('0111', high=4, low=0)"
+    assert repr(sintba(-1, 3).signed()) == "bitarray('111', high=3, low=0)"
+    assert repr(sintba(-1, 3).unsigned()) == \
+        "bitarray('0111', high=4, low=0)"
     f = sfixba(-0.5, 2, -2)
     assert repr(f.signed()) == 'sfixba(-0x0.8, high=2, low=-2)'
     assert repr(f.unsigned()) == 'sfixba(+0x0.8, high=3, low=-2)'
@@ -243,7 +247,7 @@ def test_bitarray_operands_keep_raw_bits():
     assert repr(x) == 'sfixba(+0x2.0, high=4, low=-2)'
 
 
-BITS_COMPARE = "compare its \\.unsigned\\(\\) or \\.signed\\(\\)"
+BITS_COMPARE = r"compare uintba\(\.\.\.\) or sintba\(\.\.\.\) of it"
 
 
 @pytest.mark.parametrize('number', [5, True, intbv(5)[3:], modbv(5)[3:]],
@@ -287,7 +291,7 @@ def test_intbv_bitarray_compare_names_its_type(number):
             compare()
 
 
-RAW_BITS_ADVICE = "use its \\.unsigned\\(\\) or \\.signed\\(\\)"
+RAW_BITS_ADVICE = r"use uintba\(\.\.\.\) or sintba\(\.\.\.\) of it"
 
 
 def test_bitarray_arithmetic_advice():
@@ -305,7 +309,7 @@ def test_bitarray_arithmetic_advice():
         c += 1
     for op in (lambda: b < 5, lambda: 5 <= b, lambda: b > True,
                lambda: uintba(1, 4) < b):
-        with pytest.raises(TypeError, match="compare its \\.unsigned\\(\\)"):
+        with pytest.raises(TypeError, match=BITS_COMPARE):
             op()
 
 

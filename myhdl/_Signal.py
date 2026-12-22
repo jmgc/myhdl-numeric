@@ -368,6 +368,12 @@ class _Signal:
     def _setNextIntbv(self, val):
         if isinstance(val, intbv):
             val = val._val
+        elif type(val) is bitarray:
+            # raw bits: a signed intbv reads them as two's complement
+            width = len(val)
+            val = int(val)
+            if self._next.is_signed and width and val >> (width - 1):
+                val -= 1 << width
         elif _isNumeric(val):
             # imported here: the numeric modules import intbv
             from .numeric._sintba import sintba

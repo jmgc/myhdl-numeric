@@ -316,38 +316,62 @@ Unsigned and signed interpretation
 .. index::
     single: sintba; reinterpreting bits
 
-``.signed()`` and ``.unsigned()`` give a value the bits it needs, so that a
-constructor afterwards reads the right number:
+``.signed()`` and ``.unsigned()`` return raw bits (a ``bitarray``) with
+the bits a constructor needs to read the right number afterwards: a
+leading ``0`` whenever the number must come out non-negative.
 
 =============  ================================  ===============================
 Value          ``.signed()``                     ``.unsigned()``
 =============  ================================  ===============================
-raw bits       the bits as two's complement      the bits as an unsigned number
-``uintba``     the value, with a sign bit        the value
-``sintba``     the value                         the bits as an unsigned number
+raw bits       the same bits                     ``0`` + the bits
+``uintba``     ``0`` + the bits                  ``0`` + the bits
+``sintba``     the same bits                     ``0`` + the bits
 =============  ================================  ===============================
 
-``sintba(...)`` and ``sfixba(...)`` keep the value they are given (an
-unsigned one gets a sign bit); ``uintba(...)`` of a signed value takes its
-bits as an unsigned number, and a wider ``uintba`` adds zeros. For the bits
-``1100``:
+Constructors read raw bits by their own signedness: ``uintba(...)`` as an
+unsigned number, ``sintba(...)`` and ``sfixba(...)`` as two's complement.
+Given a width, they extend the number to it. So ``.signed()`` followed by
+a signed constructor gives the signed value, and ``.unsigned()`` followed
+by any constructor gives the unsigned value. For the bits ``1100``:
 
     >>> u = uintba(12, 4)
-    >>> bin(u)
-    '1100'
-    >>> sintba(u), sintba(u.signed())
-    (sintba(0xc, high=5), sintba(0xc, high=6))
+    >>> u.signed()
+    bitarray('01100', high=5, low=0)
+    >>> sintba(u.signed())
+    sintba(0xc, high=5)
     >>> s = sintba(-4, 4)
-    >>> sintba(s.unsigned()), sfixba(s.signed())
-    (sintba(0xc, high=5), sfixba(-0x4., high=4, low=0))
-    >>> uintba(s), uintba(s, 6)
-    (uintba(0xc, high=4), uintba(0xc, high=6))
+    >>> s.signed(), s.unsigned()
+    (bitarray('1100', high=4, low=0), bitarray('01100', high=5, low=0))
+    >>> sintba(s.signed()), sintba(s.unsigned())
+    (sintba(-0x4, high=4), sintba(0xc, high=5))
+
+``.to_signed()`` and ``.to_unsigned()`` do both steps at once:
+``x.to_signed()`` is ``sintba(x.signed())``, and ``x.to_unsigned()`` is the
+bits read as an unsigned number, a ``uintba`` of the same width:
+
+    >>> u.to_signed(), s.to_signed()
+    (sintba(0xc, high=5), sintba(-0x4, high=4))
+    >>> s.to_unsigned()
+    uintba(0xc, high=4)
+
+A numeric value given to a constructor of the other signedness behaves in
+the same way: ``sintba(u)`` keeps the value of a ``uintba`` (one bit
+wider), and ``uintba(s)`` reads the bits of a ``sintba`` as unsigned; a
+wider ``uintba`` adds zeros.
+
+    >>> sintba(u), uintba(s), uintba(s, 6)
+    (sintba(0xc, high=5), uintba(0xc, high=4), uintba(0xc, high=6))
 
 To read the bits of a ``uintba`` as two's complement, give the width: the
 value wraps to it.
 
     >>> sintba(u, 4)
     sintba(-0x4, high=4)
+
+An ``sfixba`` is always signed and there is no unsigned fixed-point type:
+its ``.signed()`` returns a copy, its ``.unsigned()`` returns the absolute
+value (see :meth:`sfixba.abs`), and it has no ``.to_signed()`` or
+``.to_unsigned()``.
 
 The converted VHDL and Verilog give the same values.
 
@@ -545,11 +569,13 @@ values with a width, or a :class:`ConcatSignal` of them), it returns raw
 bits: a ``bitarray``. Raw bits have a width but no numeric meaning, so you
 must say how to read them before doing arithmetic or comparing them:
 
-* ``.unsigned()`` and ``.signed()`` read the same bits as a ``uintba`` or a
-  ``sintba``. In the converted code they are a cast.
+* ``uintba(bits)`` and ``sintba(bits)`` read them as an unsigned or a two's
+  complement number; ``.to_unsigned()`` and ``.to_signed()`` are the same
+  readings. In the converted code they are a cast.
 * :func:`int` gives the unsigned value.
 * Comparing raw bits with a number, or using them in arithmetic, raises
-  :exc:`TypeError`, which tells you to use ``.unsigned()`` or ``.signed()``.
+  :exc:`TypeError`, which tells you to use ``uintba(...)`` or ``sintba(...)``
+  of them.
 * Shifts keep the width: bits shifted out are lost.
 
 For example::
@@ -557,9 +583,9 @@ For example::
     >>> bits = concat(True, False, True, True)
     >>> bits
     bitarray('1011', high=4, low=0)
-    >>> bits.unsigned()
+    >>> bits.to_unsigned()
     uintba(0xb, high=4)
-    >>> bits.signed()
+    >>> bits.to_signed()
     sintba(-0x5, high=4)
 
 A signal of raw bits is converted to VHDL as ``std_logic_vector``.

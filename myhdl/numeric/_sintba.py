@@ -34,14 +34,6 @@ class sintba(bitarray):
 
     _signed = True
 
-    def unsigned(self):
-        # the same bits read as an unsigned number
-        from ._uintba import uintba
-        return uintba(self._val % (1 << len(self)), self._high)
-
-    def signed(self):
-        return copy(self)
-
     def _get_max(self):
         if (self._high - self._low) < 1:
             return 0

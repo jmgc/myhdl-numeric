@@ -53,8 +53,3 @@ class uintba(sintba):
 
     _signed = False
 
-    def unsigned(self):
-        return copy(self)
-
-    def signed(self):
-        return type(self)(self, high=self.high + 1)

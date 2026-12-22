@@ -99,7 +99,7 @@ def compare_bits(a, y):
 def test_concat_bits_compare_refused(hdl, tmp_path):
     a = Signal(intbv(0)[3:])
     y = Signal(bool(0))
-    with pytest.raises(ConversionError, match=r'\.unsigned\(\)'):
+    with pytest.raises(ConversionError, match=r'uintba\(\.\.\.\)'):
         compare_bits(a, y).convert(hdl=hdl, path=str(tmp_path))
 
 
@@ -276,5 +276,5 @@ def not_in_bits_tuple(a, y):
 def test_concat_bits_order_refused(design, hdl, tmp_path):
     a = Signal(intbv(0)[3:])
     y = Signal(bool(0))
-    with pytest.raises(ConversionError, match=r'\.unsigned\(\)'):
+    with pytest.raises(ConversionError, match=r'uintba\(\.\.\.\)'):
         design(a, y).convert(hdl=hdl, path=str(tmp_path))

@@ -1364,5 +1364,12 @@ class sfixba(bitarray):
     def signed(self):
         return copy(self)
 
+    def to_signed(self):
+        raise TypeError("sfixba has no to_signed(): it is already signed")
+
+    def to_unsigned(self):
+        raise TypeError("sfixba has no to_unsigned(): there is no unsigned "
+                        "fixed-point type; use .unsigned() for the magnitude")
+
     def __hash__(self):
         return hash((self._val, self._high, self._low))

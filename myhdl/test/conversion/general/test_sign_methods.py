@@ -200,3 +200,108 @@ def bench_variable_form():
 
 def test_variable_form_verify():
     assert bench_variable_form().verify_convert() == 0
+
+
+@block
+def assign_signed(x, o):
+    @always_comb
+    def logic():
+        o.next = x.signed()
+    return logic
+
+
+@block
+def assign_unsigned(x, o):
+    @always_comb
+    def logic():
+        o.next = x.unsigned()
+    return logic
+
+
+@block
+def bench_assign_method(kind, method, target):
+    """ The raw bits of .signed()/.unsigned() assigned to a signal: the
+    signal reads them as its own type does. """
+    x = _source(kind)
+    o = Signal(target(0, WIDTH + 2))
+    design = assign_signed if method == 'signed' else assign_unsigned
+    dut = design(x, o)
+    n = 1 << WIDTH
+    stim = tuple(r - n if r >> (WIDTH - 1) else r for r in range(n)) \
+        if kind == 'sintba' else tuple(range(n))
+    leading_zero = method == 'unsigned' or kind == 'uintba'
+    expected = tuple(r if leading_zero or target is uintba or
+                     not r >> (WIDTH - 1) else r - n for r in range(n))
+
+    if kind == 'bits':
+        @instance
+        def check():
+            for i in range(n):
+                x.next = uintba(stim[i], WIDTH)
+                yield delay(10)
+                print(int(o))
+                assert int(o) == expected[i]
+    else:
+        @instance
+        def check():
+            for i in range(n):
+                x.next = stim[i]
+                yield delay(10)
+                print(int(o))
+                assert int(o) == expected[i]
+
+    return dut, check
+
+
+@pytest.mark.parametrize('target', [uintba, sintba],
+                         ids=lambda c: c.__name__)
+@pytest.mark.parametrize('method', ['signed', 'unsigned'])
+@pytest.mark.parametrize('kind', ['bits', 'uintba', 'sintba'])
+def test_assign_method_verify(kind, method, target):
+    assert bench_assign_method(kind, method, target).verify_convert() == 0
+
+
+@block
+def to_methods(x, s, u, neg):
+    @always_comb
+    def logic():
+        s.next = x.to_signed()
+        u.next = x.to_unsigned()
+        neg.next = x.to_signed() < 0
+    return logic
+
+
+@block
+def bench_to_methods(kind):
+    """ .to_signed() and .to_unsigned(): the number directly, as a sintba
+    (a uintba keeps its value) or as the bits read unsigned. """
+    x = _source(kind)
+    s = Signal(sintba(0, WIDTH + 2))
+    u = Signal(uintba(0, WIDTH + 2))
+    neg = Signal(bool(0))
+    dut = to_methods(x, s, u, neg)
+    n = 1 << WIDTH
+    stim = tuple(r - n if r >> (WIDTH - 1) else r for r in range(n)) \
+        if kind == 'sintba' else tuple(range(n))
+    signed_val = tuple(r if kind == 'uintba' or not r >> (WIDTH - 1)
+                       else r - n for r in range(n))
+
+    if kind == 'bits':
+        stim = tuple(uintba(v, WIDTH) for v in stim)
+
+    @instance
+    def check():
+        for i in range(n):
+            x.next = stim[i]
+            yield delay(10)
+            print(int(s), int(u), int(neg))
+            assert int(s) == signed_val[i]
+            assert int(u) == i
+            assert bool(neg) == (signed_val[i] < 0)
+
+    return dut, check
+
+
+@pytest.mark.parametrize('kind', ['bits', 'uintba', 'sintba'])
+def test_to_methods_verify(kind):
+    assert bench_to_methods(kind).verify_convert() == 0

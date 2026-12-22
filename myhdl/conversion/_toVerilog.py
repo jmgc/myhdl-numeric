@@ -60,8 +60,8 @@ from ..conversion._verilogNumeric import (NumericFunctions, Dynamic,
 from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
 from ..numeric._sfixba import sfixba, fixmath
 from ..numeric._uintba import uintba
-from ..numeric._conversion import numeric_functions_dict, signed_reads, \
-    unsigned_reads, sign_extensions
+from ..numeric._conversion import numeric_functions_dict, raw_bits_methods, \
+    to_signed_methods, to_unsigned_methods
 from collections.abc import Callable
 import operator
 
@@ -1944,24 +1944,44 @@ class _ConvertVisitor(_NumericVisitorMixin, ast.NodeVisitor, _ConversionMixin):
         elif f in (intbv, modbv):
             self.visit(node.args[0])
             return
-        elif f in sign_extensions:
-            # uintba.signed(): a sign bit keeps the value
-            self.write("$signed({1'b0, ")
-            self.visit(fn.value)
-            self.write("})")
-        elif f == intbv.signed or f in signed_reads:
+        elif f in raw_bits_methods:
+            # .signed()/.unsigned(): raw bits (unsigned), the same or with
+            # a leading 0
+            if len(node.obj) > len(fn.value.obj):
+                self.write("{1'b0, ")
+                self.visit(fn.value)
+                self.write("}")
+            elif fn.value.signed:
+                self.write("$unsigned(")
+                self.visit(fn.value)
+                self.write(")")
+            else:
+                self.visit(fn.value)
+        elif f in to_signed_methods:
+            # .to_signed(): the value, signed (a leading 0 when unsigned)
+            if fn.value.signed:
+                self.visit(fn.value)
+            elif len(node.obj) > len(fn.value.obj):
+                self.write("$signed({1'b0, ")
+                self.visit(fn.value)
+                self.write("})")
+            else:
+                self.write("$signed(")
+                self.visit(fn.value)
+                self.write(")")
+        elif f in to_unsigned_methods:
+            # .to_unsigned(): the bits read as unsigned
+            if fn.value.signed:
+                self.write("$unsigned(")
+                self.visit(fn.value)
+                self.write(")")
+            else:
+                self.visit(fn.value)
+        elif f == intbv.signed:
             # note equality comparison; comes from a getattr
             opening, closing = '', ''
             if not fn.value.signed:
                 opening, closing = "$signed(", ")"
-            self.write(opening)
-            self.visit(fn.value)
-            self.write(closing)
-        elif f in unsigned_reads:
-            # comes from a getattr
-            opening, closing = '', ''
-            if fn.value.signed:
-                opening, closing = "$unsigned(", ")"
             self.write(opening)
             self.visit(fn.value)
             self.write(closing)
@@ -2929,7 +2949,7 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         f = self.getObj(node.func)
         node.signed = False
         # suprize: identity comparison on unbound methods doesn't work in python 2.5??
-        if f == intbv.signed or f in signed_reads or f in sign_extensions:
+        if f == intbv.signed or f in to_signed_methods:
             node.signed = True
         elif hasattr(node, 'tree'):
             v = _AnnotateTypesVisitor(node.tree)

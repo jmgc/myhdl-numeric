@@ -49,7 +49,12 @@ def _signedOperand(value):
     gives its signed view, value.signed()."""
     if type(value) is bitarray:
         return copy(value)
-    return value.signed()
+    if _isIntbv(value):
+        return value.signed()
+    if value.is_signed is False:
+        # a uintba, one bit wider: its value as a signed operand
+        return type(value)(value, high=value.high + 1)
+    return copy(value)
 
 
 def _refuseNumberCompare(self, other):
@@ -59,21 +64,21 @@ def _refuseNumberCompare(self, other):
     intbv or a modbv must say which reading (unsigned or signed) is meant."""
     if type(self) is bitarray and (isinstance(other, int) or _isIntbv(other)):
         raise TypeError("a bitarray (raw bits) does not compare with %s: "
-                        "compare its .unsigned() or .signed()"
+                        "compare uintba(...) or sintba(...) of it"
                         % type(other).__name__)
 
 
 def _rawBitsOperandError(symbol):
     """The TypeError for an arithmetic or bitwise operation on raw bits."""
     return TypeError("unsupported operand for %s: a bitarray (raw bits) has "
-                     "no numeric value: use its .unsigned() or .signed()"
+                     "no numeric value: use uintba(...) or sintba(...) of it"
                      % symbol)
 
 
 def _rawBitsBinary(symbol):
     """A binary operator a plain bitarray does not have.
 
-    Raw bits raise TypeError with the .unsigned()/.signed() advice; the
+    Raw bits raise TypeError with the uintba()/sintba() advice; the
     subclasses that inherit the operator return NotImplemented, as
     before. Python has already tried the other operand's reflected
     operator when this one is reached on a plain bitarray, so raising
@@ -90,7 +95,7 @@ def _rawBitsCompare(symbol):
     def method(self, other):
         if type(self) is bitarray:
             raise TypeError("'%s': a bitarray (raw bits) has no order: "
-                            "compare its .unsigned() or .signed()" % symbol)
+                            "compare uintba(...) or sintba(...) of it" % symbol)
         return NotImplemented
     return method
 
@@ -128,16 +133,23 @@ class bitarray:
             else:
                 self._zero(value, high, low)
         elif _isNumeric(value):
-            # .signed()/.unsigned() give the value the bits it needs: a
-            # signed value read as unsigned takes its bits, and an unsigned
-            # one read as signed gets a sign bit, keeping its value
+            explicit = len(args) > 1 or 'high' in kwargs
             if (value.is_signed is True) and (self.is_signed is False):
-                value = value.unsigned()
+                if _isNumeric(value) and type(value).__name__ == 'sfixba':
+                    value = value.unsigned()
+                else:
+                    # a signed value read as unsigned: its bits
+                    value = value.signed()
             elif (value.is_signed is False) and (self.is_signed is True):
+                # an unsigned value keeps its value: a sign bit is added
                 value = value.signed()
-                # the width taken from the value includes the sign bit
-                if len(args) < 2 and 'high' not in kwargs:
+                if not explicit:
                     high = value.high
+            if type(value) is bitarray and self.is_signed is True and \
+                    explicit:
+                # raw bits are read as two's complement at their own
+                # width, then extended to the width given
+                value = type(self)(value)
             if value._val == 0:
                 self._zero(value, high, low)
             else:
@@ -763,15 +775,33 @@ class bitarray:
         else:
             return format(self.__index__(), format_spec)
 
+    def _rawBits(self, extra):
+        width = self._high - self._low
+        return bitarray(self._val & ((1 << width) - 1), width + extra, 0)
+
     def unsigned(self):
-        # raw bits read as an unsigned number
-        from ._uintba import uintba
-        return uintba(self)
+        """ The bits as raw bits, with a leading 0: every constructor
+        reads them as the unsigned number they stand for. """
+        return self._rawBits(1)
 
     def signed(self):
-        # raw bits read as a two's complement number
+        """ The bits as raw bits that every constructor reads as the
+        signed value: the same bits, with a leading 0 for an unsigned
+        number (a uintba). Raw bits are read as two's complement. """
+        return self._rawBits(1 if self.is_signed is False else 0)
+
+    def to_signed(self):
+        """ The signed value as a sintba: sintba(x.signed()), one bit
+        wider for a uintba so that its value is kept. """
         from ._sintba import sintba
-        return sintba(self)
+        return sintba(self.signed())
+
+    def to_unsigned(self):
+        """ The bits read as an unsigned number, as a uintba of the same
+        width: uintba(x.unsigned()) without the extra leading 0. """
+        from ._uintba import uintba
+        width = self._high - self._low
+        return uintba(self._val & ((1 << width) - 1), width)
 
     def and_reduce(self):
         length = self._high - self._low

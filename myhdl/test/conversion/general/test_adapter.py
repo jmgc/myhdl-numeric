@@ -1,6 +1,6 @@
 
 
-from myhdl import Signal, ConcatSignal, always_comb, intbv, instance, \
+from myhdl import Signal, ConcatSignal, always_comb, intbv, instance, uintba, \
     delay, conversion, toVerilog, toVHDL
 
 
@@ -31,7 +31,7 @@ def adapter(o_err, i_err, o_spec, i_spec):
     @always_comb
     def assign():
         nomatch.next = 0
-        other.next = (other_vec.unsigned() != 0)
+        other.next = (uintba(other_vec.unsigned()) != 0)
         o_err.next = o_err_vec
 
     return assign
