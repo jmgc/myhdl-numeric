@@ -1,5 +1,6 @@
 
 import warnings
+from copy import deepcopy
 
 from myhdl._Signal import _Signal, _DelayedSignal
 from ._simulator import _simulator
@@ -44,14 +45,16 @@ class _Tristate(_Signal):
 
     def _update(self):
         self._resolve()
-        return super(Tristate, self)._update()
+        return super(_Tristate, self)._update()
 
 
 class _TristateDriver(_Signal):
 
     def __init__(self, bus):
-        _Signal.__init__(self, bus._val)
+        _Signal.__init__(self, bus._init)
+        # a new driver does not drive the bus
         self._val = None
+        self._next = None
         self._bus = bus
 
     @_Signal.next.setter
@@ -61,6 +64,9 @@ class _TristateDriver(_Signal):
          if val is None:
              self._next = None
          else:
+             if self._next is None:
+                 # released: the setters for intbv update _next in place
+                 self._next = deepcopy(self._init)
              self._setNextVal(val)
          _simulator._siglist.append(self._bus)
 
