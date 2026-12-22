@@ -2662,13 +2662,46 @@ def _externalName(sig):
                                       vhd.toStr(True)), vhd
 
 
+# Subprograms and types the converted code can call or name, from the
+# libraries it uses (std.standard, std.textio, std.env, ieee.std_logic_1164,
+# ieee.numeric_std, ieee.fixed_pkg) and from pck_myhdl. A process label
+# with one of these names would hide it inside the architecture, as a
+# generator called write hides textio's write (issue 122).
+_library_names = frozenset('''
+    boolean bit character integer natural positive real time string
+    severity_level delay_length now
+    line text input output read readline write writeline endfile
+    file_open file_close hread hwrite oread owrite bread bwrite sread swrite
+    justify to_string to_hstring to_ostring
+    stop finish resolution_limit
+    std_logic std_logic_vector std_ulogic std_ulogic_vector rising_edge
+    falling_edge to_x01 is_x to_bitvector to_stdlogicvector
+    unsigned signed resize to_integer to_unsigned to_signed shift_left
+    shift_right rotate_left rotate_right std_match minimum maximum
+    sfixed ufixed to_sfixed to_ufixed to_slv to_real scalb
+    bool c_f2f c_f2s c_f2u c_i2f c_i2s c_i2u c_l2f c_l2s c_l2u c_n2u c_s2f
+    c_s2r c_s2s c_s2u c_str2f c_u2f c_u2r c_u2s c_u2u ceil_log2
+    finish_simulation floor my_resize slice stdl swap t_f2f t_f2s t_f2u
+    t_i2f t_s2f t_u2f tern_op
+'''.split())
+
+
+def _processLabel(name):
+    """ The VHDL label of a process: a legal identifier that does not hide
+    a library name (WRITE -> WRITE_PROC). """
+    label = make_correct_identifier(name.upper(), 'PROC')
+    if label.lower() in _library_names:
+        label = label + '_PROC'
+    return label
+
+
 def _convertGens(architecture, vfile):
     python_names = set()
     for process in architecture.process_list:
         generator = process.generator
         # user-defined code has no generator name: its function name orders it
         name = generator.funcname if isinstance(generator, _UserVhdlCode) else generator.name
-        p_name = make_correct_identifier(name.upper(), 'PROC')
+        p_name = _processLabel(name)
         vhdl_name = p_name
         while vhdl_name in python_names:
             vhdl_name = p_name + _genUniqueSuffix.next()

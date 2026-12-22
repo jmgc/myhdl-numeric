@@ -22,4 +22,6 @@ b = signed(28, -3)
 #print "%08X" % myhdl.concat(a, b)
 #print hex(myhdl.concat(a, b))
 def test_issue_10():
-    assert myhdl.concat(a, b) == 0x8ffffffd
+    # concat gives raw bits, which do not compare with a number: read
+    # them as unsigned
+    assert myhdl.uintba(myhdl.concat(a, b)) == 0x8ffffffd

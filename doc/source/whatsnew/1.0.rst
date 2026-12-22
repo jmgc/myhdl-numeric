@@ -74,6 +74,9 @@ Other changes
   ``std_logic_ports``, ...) after each conversion, as ``toVerilog`` does,
   and a Verilog conversion after a VHDL one keeps its memories.
 * Drivers of a :class:`Tristate` can be assigned.
+* A generator named like a VHDL library subprogram, such as ``write``,
+  ``resize`` or ``now``, gets a process label with ``_PROC`` added, so the
+  label no longer hides the subprogram from the converted code.
 * ``sintba(n, w)`` of an :class:`int` that does not fit in ``w`` signed bits
   warns ("Vector truncated"), as ``uintba`` already did; before, a value
   such as ``sintba(10, 4)`` wrapped silently. ``sintba(bitarray(n, w, 0))``
