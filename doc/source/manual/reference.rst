@@ -1190,7 +1190,38 @@ as attributes of the decorated function, with the following attributes:
     label. Instead of code, the convertor writes an instance of an existing
     entity or module named after the function (in VHDL,
     ``entity work.<func>(MyHDL)``), with the signal arguments connected
-    by name.
+    by name. The block's body is a model for simulation; in conversion
+    no VHDL unit is written for it.
+
+    ``vhdl_instance`` can also be a dict, to instantiate an existing
+    entity whose header the convertor reads:
+
+    .. code-block:: python
+
+        scale.vhdl_instance = dict(label='u_scale', source='ip/scale.vhd')
+
+    ``source`` is a VHDL file, or a list of them, relative to the Python
+    file of the block. The other keys are ``label`` (default
+    ``u_<func>``), ``entity`` (default: the function name, or the only
+    entity in the source), ``architecture`` (default: the only one in the
+    source) and ``library`` (default ``work``). From the header, the
+    convertor:
+
+    * marks the signals of ``out`` and ``inout`` ports as driven, so the
+      model needs no ``driven`` attributes;
+    * maps the block's ``int``, ``bool`` and ``str`` parameters to the
+      generics of the same name (generics without a parameter keep their
+      defaults);
+    * converts in the port map between ``std_logic_vector`` ports and
+      ``unsigned``, ``signed`` or ``sfixed`` signals;
+    * reports as conversion errors: signal arguments that are not ports,
+      ``in`` ports without default and without a signal, a model that
+      marks an ``in`` port as driven, and types or widths that differ.
+      Widths that depend on anything but integers and generics are left
+      to the simulator.
+
+    Without ``source`` nothing is checked. Encrypted or preprocessed VHDL
+    cannot be read: leave ``source`` out for it.
 
 When such a function attribute is defined, the normal conversion
 process is bypassed and the user-defined code is inserted instead.

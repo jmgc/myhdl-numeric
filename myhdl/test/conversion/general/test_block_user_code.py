@@ -105,4 +105,6 @@ def test_block_verilog_instance_is_used(tmp_path):
 def test_block_vhdl_instance_is_used(tmp_path):
     _inst_block(vhdl_instance="u_inc").convert(hdl='VHDL', path=str(tmp_path))
     code = "\n".join(p.read_text() for p in tmp_path.glob('*.vhd'))
-    assert "u_inc: entity work.uc_inst_comb" in code
+    # the parent instantiates the existing entity; no unit is written for it
+    assert "u_inc : entity work.uc_inst_comb(MyHDL)" in code
+    assert "entity uc_inst_comb is" not in code
