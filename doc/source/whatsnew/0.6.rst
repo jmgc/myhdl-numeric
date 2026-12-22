@@ -91,11 +91,13 @@ Conversion to VHDL is implemented by the following function in the ``myhdl`` pac
 :func:`toVHDL` has the following attributes:
 
 .. attribute:: toVHDL.name
+  :no-index:
 
   This attribute is used to overwrite the default top-level
   instance name and the basename of the VHDL output.
 
 .. attribute:: toVHDL.component_declarations
+  :no-index:
 
   This attribute can be used to add component declarations to the
   VHDL output. When a string is assigned to it, it will be copied
@@ -318,7 +320,7 @@ useful solution for verifying converted code.
 Print statement
 ---------------
 
-In previous MyHDL versions, :keyword:`print` statement conversion to Verilog was
+In previous MyHDL versions, ``print`` statement conversion to Verilog was
 supported in a quick and dirty way, by merely copying the format
 string without checks. With the advent of VHDL conversion, this has
 now been implemented more rigorously. This was necessary because VHDL
@@ -326,7 +328,7 @@ doesn't work with format strings. Rather, the format string
 specification has to be converted to a sequence of VHDL ``write`` and
 ``writeline`` calls. 
 
-A :keyword:`print` statement with multiple arguments::
+A ``print`` statement with multiple arguments::
 
     print arg1, arg2, ...
 
@@ -352,8 +354,8 @@ Printing without a newline::
 is not supported. This is because the solution is based on
 ``std.textio``. In VHDL ``std.textio``, subsequent ``write()`` calls to
 a line are only printed upon a ``writeline()`` call. As a
-normal :keyword:`print` implies a newline, the correct behavior can be
-guaranteed, but for a :keyword:`print` without newline this is not
+normal ``print`` implies a newline, the correct behavior can be
+guaranteed, but for a ``print`` without newline this is not
 possible. In the future, other techniques may be used and this
 restriction may be lifted.
 
@@ -395,7 +397,7 @@ wider than the "synthesis subset". For example, :keyword:`while` and
 The support for :func:`delay()` objects is the most important new feature
 to write high-level models and test benches.
 
-With the :keyword:`print` statement, simple debugging can be done.
+With the ``print`` statement, simple debugging can be done.
 
 Of particular interest is the :keyword:`assert` statement. Originally,
 :keyword:`assert` statements were only intended to insert debugging

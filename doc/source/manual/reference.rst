@@ -80,17 +80,17 @@ Waveform tracing
    The ``traceSignals`` callable has the following attribute:
 
 
-   .. attribute:: name
+   .. attribute:: traceSignals.name
 
       This attribute is used to overwrite the default top-level instance name and the
       basename of the VCD output filename.
 
-   .. attribute:: directory
+   .. attribute:: traceSignals.directory
 
       This attribute is used to set the directory to which VCD files are written. By
       default, the current working directory is used.
 
-   .. attribute:: timescale
+   .. attribute:: traceSignals.timescale
 
       This attribute is used to set the timescale corresponding to unit steps,
       according to the VCD format. The assigned value should be a string.
@@ -915,17 +915,17 @@ Conversion
 
     :func:`toVerilog` has the following attribute:
 
-    .. attribute:: name
+    .. attribute:: toVerilog.name
 
        This attribute is used to overwrite the default top-level instance name and the
        basename of the Verilog output filename.
 
-    .. attribute:: directory
+    .. attribute:: toVerilog.directory
 
        This attribute is used to set the directory to which converted verilog
        files are written. By default, the current working directory is used.
 
-    .. attribute:: timescale
+    .. attribute:: toVerilog.timescale
 
        This attribute is used to set the timescale in Verilog format. The assigned value
        should be a string. The default timescale is "1ns/10ps".
@@ -945,29 +945,29 @@ Conversion
 
     :func:`toVHDL` has the following attributes:
 
-    .. attribute:: name
+    .. attribute:: toVHDL.name
 
        This attribute is used to overwrite the default top-level
        instance name and the basename of the VHDL output.
 
-    .. attribute:: directory
+    .. attribute:: toVHDL.directory
 
        This attribute is used to set the directory to which converted VHDL
        files are written. By default, the current working directory is used.
 
-    .. attribute:: component_declarations
+    .. attribute:: toVHDL.component_declarations
 
        This attribute can be used to add component declarations to the
        VHDL output. When a string is assigned to it, it will be copied
        to the appropriate place in the output file.
 
-    .. attribute:: library
+    .. attribute:: toVHDL.library
 
        This attribute can be used to set the library in the VHDL output
        file. The assigned value should be a string. The default
        library is ``work``.
 
-    .. attribute:: std_logic_ports
+    .. attribute:: toVHDL.std_logic_ports
 
        This boolean attribute can be used to have only ``std_logic`` type
        ports on the top-level interface (when ``True``) instead of the
@@ -1032,7 +1032,7 @@ the :mod:`myhdl.conversion` package.
 
     This function has the following attribute:
 
-    .. attribute:: simulator
+    .. attribute:: verify.simulator
 
        Used to set the name of the HDL simulator. ``"GHDL"``
        is the default.
@@ -1045,7 +1045,7 @@ the :mod:`myhdl.conversion` package.
 
     This function has the following attribute:
 
-    .. attribute:: simulator
+    .. attribute:: analyze.simulator
 
        Used to set the name of the HDL simulator used to analyze the code. ``"GHDL"``
        is the default.

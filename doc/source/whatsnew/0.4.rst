@@ -127,7 +127,7 @@ but as a minimal starting point. On that basis, whenever it was judged
 easy or useful to support an additional feature, this was done. For
 example, it is actually easier to convert :keyword:`while` loops than
 :keyword:`for` loops even though they are not RTL-synthesizable. As
-another example, :keyword:`print` is supported because it’s so useful
+another example, ``print`` is supported because it’s so useful
 for debugging, even though it’s not synthesizable. In summary, the
 convertible subset is a superset of the standard RTL synthesis subset,
 and supports synthesis tools with more advanced capabilities, such as
@@ -204,7 +204,7 @@ The :keyword:`if` statement.
 
 The :keyword:`pass` statement.
 
-The :keyword:`print` statement.
+The ``print`` statement.
     When printing an interpolated string, the format specifiers are
     copied verbatim to the Verilog output. Printing to a file (with
     syntax ``’>>’``) is not supported.
