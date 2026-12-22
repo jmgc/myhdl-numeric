@@ -1,3 +1,5 @@
+<p align="center"><img src="https://raw.githubusercontent.com/jmgc/myhdl-numeric/numeric/doc/source/_static/logo.svg" alt="MyHDL-numeric" width="300"></p>
+
 MyHDL-numeric 1.0
 =================
 
