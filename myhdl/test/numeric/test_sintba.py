@@ -33,7 +33,9 @@ maxint = sys.maxsize
 import operator
 from copy import copy, deepcopy
 
-from myhdl import sintba
+import pytest
+
+from myhdl import Signal, bitarray, sintba, uintba
 
 import warnings
 
@@ -94,7 +96,9 @@ class TestIntBaInit(TestCase):
         self.assertTrue(isinstance(x, sintba))
         self.assertEqual(y, x)
         y += 1
-        x = sintba(y, x.high)
+        # an int that does not fit warns, as with uintba, and wraps
+        with self.assertWarns(RuntimeWarning):
+            x = sintba(y, x.high)
         self.assertTrue(isinstance(x, sintba))
         self.assertNotEqual(x, y)
         y = int(x.min)
@@ -102,7 +106,8 @@ class TestIntBaInit(TestCase):
         self.assertTrue(isinstance(x, sintba))
         self.assertEqual(y, x)
         y -= 1
-        x = sintba(y, x.high)
+        with self.assertWarns(RuntimeWarning):
+            x = sintba(y, x.high)
         self.assertTrue(isinstance(x, sintba))
         self.assertNotEqual(x, y)
 
@@ -288,7 +293,7 @@ class TestSIntBaIndexing(TestCase):
             n = int(s, 2)
             for j in range(0, len(s)):
                 for v in self.seqv:
-                    ba = sintba(n, len(s))
+                    ba = sintba(bitarray(n, len(s), 0))
                     bai = ~ba
                     val = int(v, 2)
                     toggle ^= 1
@@ -746,3 +751,55 @@ class TestSIntBaCopy(TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# An int that does not fit warns, as with uintba; it still wraps.
+@pytest.mark.parametrize('value, wrapped', [(8, -8), (10, -6), (15, -1),
+                                            (-9, 7), (-16, 0)])
+def test_int_too_wide_warns(value, wrapped):
+    with pytest.warns(RuntimeWarning, match='Vector truncated'):
+        result = sintba(value, 4)
+    assert int(result) == wrapped
+
+
+@pytest.mark.parametrize('value', [-8, -1, 0, 1, 7])
+def test_int_that_fits_does_not_warn(value):
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        assert int(sintba(value, 4)) == value
+
+
+def test_wrap_on_purpose_does_not_warn():
+    """ Raw bits and resize are the deliberate ways to wrap. """
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        assert int(sintba(bitarray(10, 4, 0))) == -6
+        assert int(sintba(10, 5).resize(4)) == -6
+        assert int(sintba(uintba(10, 4), 4)) == -6
+
+
+def test_hardware_wrap_does_not_warn():
+    """ Arithmetic, negation and abs wrap silently, and so does a signal
+    assigned their results. """
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        assert int(sintba(7, 4) + 3) == -6
+        assert int(sintba(-8, 4) - 1) == 7
+        assert int(-sintba(-8, 4)) == -8
+        assert int(abs(sintba(-8, 4))) == -8
+        assert int(sintba(-8, 4) * sintba(-8, 4)) == 64
+        s = Signal(sintba(0, 4))
+        s.next = sintba(7, 4) + 3
+        s._update()
+        assert int(s) == -6
+
+
+@pytest.mark.parametrize('typ, value', [(sintba, 10), (uintba, 26)])
+def test_signal_int_too_wide_warns(typ, value):
+    """ An int assigned to a signal is read by the constructor: one that
+    does not fit warns, for sintba as for uintba. """
+    s = Signal(typ(0, 4))
+    with pytest.warns(RuntimeWarning, match='Vector truncated'):
+        s.next = value
+    s._update()
+    assert int(s) == (-6 if typ is sintba else 10)

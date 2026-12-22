@@ -620,8 +620,10 @@ introduction.
    ``uintba(s)`` of a ``sintba`` reads them in the same way, and a wider
    ``uintba`` adds zeros (see :ref:`hwtypes-signed`).
 
-   An :class:`int` that has no more bits than the width wraps without a
-   warning: ``sintba(10, 4)`` is ``-6`` and ``sintba(-9, 4)`` is ``7``.
+   An :class:`int` outside ``-2**(high-1)`` to ``2**(high-1) - 1`` wraps
+   with a :exc:`RuntimeWarning`, as for ``uintba``: ``sintba(10, 4)`` is
+   ``-6`` and ``sintba(-9, 4)`` is ``7``. ``sintba(bitarray(10, 4, 0))``
+   wraps on purpose, without the warning (see :ref:`hwtypes-signed`).
 
    Converted to VHDL ``signed`` and Verilog ``reg signed``.
 

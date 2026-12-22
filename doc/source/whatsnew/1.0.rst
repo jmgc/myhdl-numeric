@@ -74,6 +74,10 @@ Other changes
   ``std_logic_ports``, ...) after each conversion, as ``toVerilog`` does,
   and a Verilog conversion after a VHDL one keeps its memories.
 * Drivers of a :class:`Tristate` can be assigned.
+* ``sintba(n, w)`` of an :class:`int` that does not fit in ``w`` signed bits
+  warns ("Vector truncated"), as ``uintba`` already did; before, a value
+  such as ``sintba(10, 4)`` wrapped silently. ``sintba(bitarray(n, w, 0))``
+  wraps on purpose without the warning.
 * ``.signed()`` and ``.unsigned()`` of raw bits, ``uintba`` and ``sintba``
   return raw bits that any constructor reads as the signed or unsigned
   value; ``sintba(u)`` of a ``uintba`` keeps its value. The new

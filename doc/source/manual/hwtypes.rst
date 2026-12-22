@@ -87,11 +87,22 @@ underscores may separate groups of bits:
 Wrap-around
 -----------
 
-A value that does not fit is wrapped to the width, as in hardware. A value
-given to the constructor that has more bits than the width also gives a
-:exc:`RuntimeWarning` ("Vector truncated"), as it is usually a mistake.
-A ``sintba`` value that has no more bits than the width wraps silently:
-``sintba(10, 4)`` is ``-6``. Arithmetic wraps the same way:
+A value that does not fit is wrapped to the width, as in hardware. An
+:class:`int` given to a constructor (or assigned to a signal) that does not
+fit also gives a :exc:`RuntimeWarning` ("Vector truncated"), as it is
+usually a mistake: ``uintba(26, 4)`` is ``10``, and ``sintba(10, 4)`` is
+``-6``, both with the warning. A ``sintba`` of *n* bits holds
+``-2**(n-1)`` to ``2**(n-1) - 1``.
+
+To wrap on purpose, say that you mean the bits: give raw bits, which have
+no value to overflow, or resize a wider value. Neither warns:
+
+    >>> sintba(bitarray(10, 4, 0))
+    sintba(-0x6, high=4)
+    >>> sintba(10, 5).resize(4)
+    sintba(-0x6, high=4)
+
+Arithmetic wraps silently, as the hardware does:
 
     >>> c = uintba(250, 8)
     >>> c += 10

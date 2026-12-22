@@ -59,10 +59,11 @@ class sintba(bitarray):
         self._val = tmp | val
 
     def __abs__(self):
-        val = self._val
-        if val < 0:
-            val = -val
-        return type(self)(val, self)
+        # wraps like the hardware: abs of the minimum is the minimum
+        result = type(self)(0, self)
+        result._val = abs(self._val)
+        result._wrap()
+        return result
 
     def __neg__(self):
         result = type(self)(0, self)

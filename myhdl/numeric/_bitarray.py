@@ -267,7 +267,15 @@ class bitarray:
 
         self_length = self._high - self._low
 
-        if (abs(self._val) >> self_length != 0):
+        if self._signed is True:
+            # two's complement: -2**(n-1) <= val < 2**(n-1)
+            if self_length > 0:
+                fits = (self._val >> (self_length - 1)) in (0, -1)
+            else:
+                fits = self._val == 0
+        else:
+            fits = abs(self._val) >> self_length == 0
+        if not fits:
             warnings.warn("Vector truncated: "
                           "{0}, {1}".format(length, self_length),
                           RuntimeWarning)
