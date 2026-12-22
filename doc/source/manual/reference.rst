@@ -683,9 +683,11 @@ introduction.
    ``sintba(bits)`` do. See :func:`concat` for the rules.
    Converted to VHDL ``std_logic_vector`` and Verilog ``reg``.
 
-   Give *low* explicitly, usually ``0``: without it, *low* is not ``0``
-   but *high* minus the number of bits of *val*, so ``bitarray(5, 4)`` is
-   ``bitarray('101', high=4, low=1)``.
+   When only *high* is given, *low* is ``0``, as for ``uintba`` and
+   ``sintba``: ``bitarray(5, 4)`` is ``bitarray('0101', high=4, low=0)``.
+   A bit vector given as *val* keeps its own *low*, and an ``sfixba`` with
+   a fraction (from a float, or a string with a binary point) keeps the
+   *low* that the fraction needs.
 
 .. _ref-intbv:
 

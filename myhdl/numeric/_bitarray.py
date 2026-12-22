@@ -333,8 +333,10 @@ class bitarray:
                 self._high = high.high
                 self._low = high.low
             else:
+                # downto 0, whatever the value; a value with a fraction
+                # (sfixba) passes its own low
                 self._high = int(high)
-                self._low = self._high - length
+                self._low = 0
         else:
             self._high = int(high)
             self._low = int(low)

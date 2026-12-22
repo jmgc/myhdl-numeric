@@ -167,7 +167,7 @@ def test_intbv_defines_every_bitarray_dunder():
 def test_intbv_as_high_argument_is_an_int():
     # bitarray(value, high) reads high.high/high.low from a bit vector;
     # an intbv there is still used as int(high).
-    assert repr(bitarray(5, intbv(5)[8:])) == "bitarray('101', high=5, low=2)"
+    assert repr(bitarray(5, intbv(5)[8:])) == "bitarray('00101', high=5, low=0)"
 
 
 def test_numeric_from_intbv_signal_raises():

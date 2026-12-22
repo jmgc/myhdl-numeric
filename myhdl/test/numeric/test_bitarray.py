@@ -62,10 +62,10 @@ class TestBitVectorInit(TestCase):
         self.assertEqual(result._low, 0)
 
     def testIntValueHigh(self):
-        result = bitarray(34, 5)
+        result = bitarray(34, 6)
         self.assertEqual(result._val, 34)
-        self.assertEqual(result._high, 5)
-        self.assertEqual(result._low, -1)
+        self.assertEqual(result._high, 6)
+        self.assertEqual(result._low, 0)
 
     def testIntValueLow(self):
         result = bitarray(128, low=-5)
@@ -91,10 +91,10 @@ class TestBitVectorInit(TestCase):
         self.assertEqual(result._low, 0)
 
     def testStrValueHigh(self):
-        result = bitarray("0101", 5)
+        result = bitarray("00101", 5)
         self.assertEqual(result._val, 5)
         self.assertEqual(result._high, 5)
-        self.assertEqual(result._low, 1)
+        self.assertEqual(result._low, 0)
 
     def testStrValueLow(self):
         result = bitarray("1001", low=-5)
@@ -697,3 +697,51 @@ class TestSwapBitVector(TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestLowDefault(TestCase):
+    """With only high given, low is 0 whatever the value, as for uintba
+    and sintba; a value with a fraction keeps its own low."""
+
+    def testIntLowIsZero(self):
+        for value in (1, 5, 15):
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                b = bitarray(value, 4)
+            self.assertEqual((b.high, b.low), (4, 0))
+            self.assertEqual(int(b), value)
+
+    def testZeroLowIsZero(self):
+        b = bitarray(0, 4)
+        self.assertEqual((b.high, b.low), (4, 0))
+
+    def testStringLowIsZero(self):
+        with self.assertWarns(RuntimeWarning):
+            b = bitarray('101', 4)
+        self.assertEqual((b.high, b.low), (4, 0))
+        self.assertEqual(int(b), 5)
+
+    def testKeywordHighLowIsZero(self):
+        b = bitarray(5, high=8)
+        self.assertEqual((b.high, b.low), (8, 0))
+
+    def testExplicitLowKept(self):
+        b = bitarray(5, 8, 4)
+        self.assertEqual((b.high, b.low), (8, 4))
+
+    def testBitarrayValueKeepsItsLow(self):
+        b = bitarray(bitarray(5, 8, 4), 10)
+        self.assertEqual((b.high, b.low), (10, 4))
+
+    def testSfixbaFractionKept(self):
+        from myhdl import sfixba
+        self.assertEqual(sfixba(1.5, 4).low, -1)
+        self.assertEqual(sfixba('01.1', 4).low, -1)
+        f = sfixba(1.25, 4, -2)
+        self.assertEqual(sfixba(f, 6).low, -2)
+
+    def testSfixbaNoFractionLowIsZero(self):
+        from myhdl import sfixba
+        self.assertEqual(sfixba(5, 6).low, 0)
+        self.assertEqual(sfixba('0101', 6).low, 0)
+        self.assertEqual(sfixba(0.0, 4).low, 0)

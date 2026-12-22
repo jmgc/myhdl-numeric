@@ -78,6 +78,11 @@ Other changes
   warns ("Vector truncated"), as ``uintba`` already did; before, a value
   such as ``sintba(10, 4)`` wrapped silently. ``sintba(bitarray(n, w, 0))``
   wraps on purpose without the warning.
+* ``bitarray(val, high)`` with only *high* given has ``low=0``, as
+  ``uintba`` and ``sintba`` do; before, *low* was *high* minus the number
+  of bits of *val*, so the width depended on the value
+  (``bitarray(1, 4)`` had one bit, ``bitarray(15, 4)`` four). An
+  ``sfixba`` with a fraction keeps the *low* the fraction needs.
 * ``.signed()`` and ``.unsigned()`` of raw bits, ``uintba`` and ``sintba``
   return raw bits that any constructor reads as the signed or unsigned
   value; ``sintba(u)`` of a ``uintba`` keeps its value. The new
