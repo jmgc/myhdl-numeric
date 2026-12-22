@@ -283,7 +283,7 @@ Shadow signals
    argument types are, also when the first argument is numeric. It is
    converted to a VHDL ``std_logic_vector``. The rules for raw bits are given
    with :func:`concat`; in particular, arithmetic and comparisons with numbers
-   need ``.unsigned()`` or ``.signed()``.
+   need ``uintba(...)`` or ``sintba(...)`` of the bits.
 
 .. class:: TristateSignal(val)
 
@@ -591,10 +591,21 @@ introduction.
    Indexing gives a :class:`bool`; slicing gives a ``uintba`` of the width
    of the slice.
 
-   ``.unsigned()`` returns a copy, and ``.signed()`` returns a ``uintba``
-   one bit wider with the same value: the sign bit a signed constructor
-   needs. ``sintba(u)`` and ``sfixba(u)`` keep the value of *u* in the
-   same way (see :ref:`hwtypes-signed`).
+   ``.signed()`` and ``.unsigned()`` both return the bits with a leading
+   ``0``, as raw bits (a :class:`bitarray`): the sign bit a signed
+   constructor needs to keep the value. ``sintba(u)`` and ``sfixba(u)``
+   keep the value of *u* in the same way (see :ref:`hwtypes-signed`).
+
+   .. method:: to_signed()
+
+      Returns the value as a ``sintba`` one bit wider:
+      ``sintba(u.signed())``. Defined on ``sintba`` and :class:`bitarray`
+      too, where the bits are read as two's complement.
+
+   .. method:: to_unsigned()
+
+      Returns the bits read as an unsigned number, as a ``uintba`` of the
+      same width. Defined on ``sintba`` and :class:`bitarray` too.
 
    .. method:: resize(high)
 
@@ -614,10 +625,11 @@ introduction.
    A signed (two's complement) integer of *high* bits. Same interface as
    ``uintba``; :meth:`~uintba.resize` sign-extends, and negation and
    :func:`abs` keep the width. ``sintba(u)`` of a ``uintba`` *u* keeps its
-   value, one bit wider. ``.signed()`` returns a copy, and ``.unsigned()``
-   returns the same bits read as a ``uintba``; ``uintba(s)`` of a
-   ``sintba`` reads them in the same way, and a wider ``uintba`` adds zeros
-   (see :ref:`hwtypes-signed`).
+   value, one bit wider. ``.signed()`` returns the bits as raw bits, and
+   ``.unsigned()`` the bits with a leading ``0``; ``.to_signed()`` returns
+   a copy, and ``.to_unsigned()`` the bits read as a ``uintba``.
+   ``uintba(s)`` of a ``sintba`` reads them in the same way, and a wider
+   ``uintba`` adds zeros (see :ref:`hwtypes-signed`).
 
    An :class:`int` that has no more bits than the width wraps without a
    warning: ``sintba(10, 4)`` is ``-6`` and ``sintba(-9, 4)`` is ``7``.
@@ -658,7 +670,9 @@ introduction.
    .. method:: abs()
 
       Returns the absolute value, one integer bit wider. ``.unsigned()``
-      returns the same; ``.signed()`` returns a copy.
+      returns the same; ``.signed()`` returns a copy. There is no
+      unsigned fixed-point type, so ``.to_signed()`` and ``.to_unsigned()``
+      raise :exc:`TypeError`.
 
    Converted to VHDL ``sfixed`` (``IEEE.fixed_pkg``) and Verilog
    ``reg signed``.
@@ -673,8 +687,9 @@ introduction.
 .. class:: bitarray(val, high, low)
 
    Raw bits with no numeric value, as returned by :func:`concat` and held
-   by a :class:`ConcatSignal`. ``.unsigned()`` and ``.signed()`` read the
-   bits as a ``uintba`` or a ``sintba``. See :func:`concat` for the rules.
+   by a :class:`ConcatSignal`. ``.to_unsigned()`` and ``.to_signed()`` read
+   the bits as a ``uintba`` or a ``sintba``, as ``uintba(bits)`` and
+   ``sintba(bits)`` do. See :func:`concat` for the rules.
    Converted to VHDL ``std_logic_vector`` and Verilog ``reg``.
 
    Give *low* explicitly, usually ``0``: without it, *low* is not ``0``
@@ -897,9 +912,10 @@ useful for hardware description.
    not an :class:`intbv`. Raw bits are converted
    to a VHDL ``std_logic_vector``, and they have no numeric value of their own:
 
-   * ``.unsigned()`` and ``.signed()`` read the same bits as a ``uintba`` or a
-     ``sintba`` (in the converted code, a cast); use them for arithmetic and
-     for comparisons with numbers.
+   * ``uintba(bits)`` and ``sintba(bits)``, or ``.to_unsigned()`` and
+     ``.to_signed()``, read the same bits as a ``uintba`` or a ``sintba``
+     (in the converted code, a cast); use them for arithmetic and for
+     comparisons with numbers.
    * ``int()`` gives the unsigned value of the bits.
    * Arithmetic operators raise :exc:`TypeError`, and so do ``&``, ``|`` and
      ``^`` with an :class:`int`, :class:`bool`, :class:`intbv` or
@@ -967,7 +983,10 @@ MyHDL
    The *kwargs* keyword arguments provide a named association between signals (regs &
    nets) in the HDL simulator and signals in the MyHDL simulator. Each keyword
    should be a name listed in a ``$to_myhdl`` or ``$from_myhdl`` call in the HDL
-   code. Each argument should be a :class:`Signal` declared in the MyHDL code.
+   code, or, in VHDL, a port of the top-level entity (see :ref:`cosim-vhdl`).
+   Each argument should be a :class:`Signal` declared in the MyHDL code.
+
+   Only one Cosimulation object can take part in a simulation.
 
 
 .. _ref-cosim-verilog:

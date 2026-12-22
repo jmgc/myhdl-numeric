@@ -34,7 +34,7 @@ directory of the distribution contains modules for these simulators:
   (``modelsim``, and ``modelsim-win`` for Windows).
 * VHDL: GHDL (``ghdl``), and Questa/ModelSim through the Verilog module
   and a mixed-language wrapper (``modelsim/test_vhdl``). See
-  :ref:`cosim-impl-vhdl`.
+  :ref:`cosim-vhdl`.
 
 Each directory has a Makefile that builds the module, and tests.
 
@@ -193,6 +193,212 @@ When we run our unit test, we get::
 
    OK
 
+.. _cosim-vhdl:
+
+Co-simulation with VHDL
+=======================
+
+The MyHDL side is the same for VHDL: a :class:`Cosimulation` object that
+runs the simulator, with keyword arguments that link MyHDL signals to
+HDL signals. The HDL side is simpler: VHDL has no ``$from_myhdl`` and
+``$to_myhdl`` tasks, and none are needed. The ports of the top-level
+entity are the interface:
+
+* ``in`` ports are driven by MyHDL;
+* ``out`` and ``inout`` ports are read back into MyHDL.
+
+The design under test is therefore the top level itself, with no test
+bench module around it. A VHDL version of the Gray encoder could be:
+
+.. code-block:: vhdl
+
+   library ieee;
+   use ieee.std_logic_1164.all;
+
+   entity bin2gray is
+     generic (width : positive := 8);
+     port (b : in  std_logic_vector(width-1 downto 0) := (others => '0');
+           g : out std_logic_vector(width-1 downto 0));
+   end entity;
+
+   architecture rtl of bin2gray is
+     signal extb : std_logic_vector(width downto 0);
+   begin
+     extb <= '0' & b;
+     gen : for i in 0 to width-1 generate
+       g(i) <= extb(i+1) xor extb(i);
+     end generate;
+   end architecture;
+
+Ports can be ``std_logic``, ``std_logic_vector``, ``unsigned``,
+``signed``, ``ufixed`` and ``sfixed``. Fixed-point values are exchanged
+as their raw bits, so an ``sfixba`` signal and an ``sfixed`` port with
+the same bounds carry the same value: ``sfixba(0, 4, -4)`` matches
+``sfixed(3 downto -4)``.
+
+
+.. _cosim-vhdl-ghdl:
+
+With GHDL
+---------
+
+Build the module once with ``make`` in ``cosimulation/ghdl``; it gives
+:file:`myhdl_vpi.vpi`. Then analyse and elaborate the design, and run the
+executable with the module. Generics are set on the command line with
+``-g``. GHDL reports VHDL names in lower case, so the keyword arguments
+of :class:`Cosimulation` must be lower case too::
+
+   % ghdl -a --std=08 bin2gray.vhd
+   % ghdl -e --std=08 -o bin2gray bin2gray
+
+.. code-block:: python
+
+   from myhdl import Cosimulation
+
+   VPI = "/path/to/cosimulation/ghdl/myhdl_vpi.vpi"
+
+   def bin2gray(B, G, width):
+       cmd = ['./bin2gray', '--vpi=' + VPI, '-gwidth=%d' % width]
+       return Cosimulation(cmd, b=B, g=G)
+
+As with Verilog, this function can replace the MyHDL ``bin2gray`` in the
+existing unit test.
+
+
+.. _cosim-vhdl-questa:
+
+With Questa or ModelSim
+-----------------------
+
+In Questa and ModelSim, VPI does not reach VHDL signals. The VHDL entity
+is instead placed in a small Verilog test bench that declares a reg per
+input and a wire per output and passes them to ``$from_myhdl`` and
+``$to_myhdl``, and the Verilog module :file:`myhdl_vpi.so` (``make`` in
+``cosimulation/modelsim``) does the rest. This needs a licence that
+allows mixed-language simulation.
+
+For the Gray encoder, the wrapper is:
+
+.. code-block:: verilog
+
+   module dut_bin2gray;
+      parameter width = 8;
+      reg [width-1:0] b;
+      wire [width-1:0] g;
+      initial begin
+         $from_myhdl(b);
+         $to_myhdl(g);
+      end
+      bin2gray #(.width(width)) dut (.b(b), .g(g));
+   endmodule
+
+Compile both, and run ``vsim`` with the module and a do file
+(:file:`cosim.do`, with the two lines ``run -all`` and ``quit``).
+``-G`` sets the parameter of the wrapper, which passes it on to the
+generic::
+
+   % vlib work
+   % vcom -2008 bin2gray.vhd
+   % vlog dut_bin2gray.v
+
+.. code-block:: python
+
+   def bin2gray(B, G, width):
+       cmd = ['vsim', '-c', '-quiet', '-pli', '/path/to/myhdl_vpi.so',
+              '-do', 'cosim.do', '-Gwidth=%d' % width, 'dut_bin2gray']
+       return Cosimulation(cmd, b=B, g=G)
+
+The keyword arguments are the names of the regs and wires of the
+wrapper. The helper :file:`cosimulation/modelsim/test_vhdl/_questa.py`
+writes such wrappers from the signals and compiles everything; it can
+be copied into a project.
+
+
+.. _cosim-vhdl-converted:
+
+Checking a converted design against its model
+---------------------------------------------
+
+A design converted with :func:`toVHDL` can be co-simulated like any
+other VHDL. Analyse the generated package :file:`pck_*_myhdl_*.vhd`
+before the design. :func:`toVHDL` turns the parameters of the top block
+into constants, so there are no generics to set.
+
+A strong check is to run the MyHDL design and the converted VHDL in the
+same simulation, on the same inputs, and to compare their outputs every
+cycle. Each gets its own output signals and shares the inputs::
+
+   ref = dict(clk=clk, a=a, b=b, y=Signal(sfixba(0, 4, -3)))
+   dut = dict(clk=clk, a=a, b=b, y=Signal(sfixba(0, 4, -3)))
+
+   model = scaled_sum(**ref)                       # MyHDL
+   cosim = Cosimulation(cmd, **dut)                # converted VHDL
+
+   @always(delay(5))
+   def clkgen():
+       clk.next = not clk
+
+   @instance
+   def check():
+       for i in range(500):
+           a.next = ...
+           b.next = ...
+           yield clk.negedge
+           assert dut['y'] == ref['y']
+       raise StopSimulation
+
+   Simulation(model, cosim, clkgen, check).run()
+
+This compares the converted code, not only the design, so it also
+catches conversion errors. Unlike :ref:`conv-testbench`, the test bench
+stays in MyHDL and can use any Python.
+
+
+.. _cosim-vhdl-existing:
+
+Existing VHDL units in a MyHDL design
+-------------------------------------
+
+A MyHDL design can use an existing VHDL entity through a block with a
+``vhdl_instance`` attribute (see :ref:`ref-conv-user`). In simulation,
+the block's body is a MyHDL model of the unit. In conversion, no VHDL is
+written for the block: the converted parent instantiates the existing
+entity. With ``source``, the convertor reads the entity header and
+checks the ports against the block::
+
+   @block
+   def scale(clk, x, y):
+       """ Model of ip/scale.vhd: y <= x * 0.75, saturated, rounded. """
+       @always(clk.posedge)
+       def logic():
+           y.next = (x * sfixba(0.75, 1, -2)).resize(y)
+       return logic
+
+   scale.vhdl_instance = dict(label='u_scale', source='ip/scale.vhd')
+
+   @block
+   def scaled_sum(clk, a, b, y):
+       s = Signal(sfixba(0, 5, -4))
+
+       @always(clk.posedge)
+       def add():
+           s.next = a + b
+
+       u = scale(clk, s, y)
+       return add, u
+
+To test the real unit inside the real design, convert the design and
+co-simulate it as above, against the MyHDL model. Analyse the package
+first, then the existing units, then the converted design::
+
+   % ghdl -a --std=08 pck_scaled_sum_myhdl_100.vhd ip/scale.vhd scaled_sum.vhd
+   % ghdl -e --std=08 -o scaled_sum scaled_sum
+
+Any mismatch between the model and the VHDL unit shows up as a failed
+comparison. Only one :class:`Cosimulation` can take part in a
+simulation, so several VHDL units are tested together this way, inside
+the converted design, rather than one co-simulation each.
+
 
 .. _cosim-restr:
 
@@ -244,6 +450,20 @@ verification method for such designs.
 Rather, the targeted HDL designs are naturally models that are intended for
 implementation, most likely through synthesis. As time delays are meaningless in
 synthesizable code, the restriction is compatible with the target application.
+
+
+.. _cosim-one:
+
+One co-simulator per simulation
+-------------------------------
+
+A MyHDL simulation can contain only one :class:`Cosimulation` object.
+To test several HDL units at once, put them in one HDL top level (for
+VHDL, see :ref:`cosim-vhdl-existing`).
+
+The interface is the set of signals named in ``$from_myhdl`` and
+``$to_myhdl`` (Verilog) or the ports of the top-level entity (VHDL):
+internal HDL signals cannot be reached directly.
 
 
 .. _cosim-race:
@@ -408,56 +628,37 @@ for Python exceptions that cannot be easily explained.
 VHDL
 ----
 
-VHDL has no ``$from_myhdl`` and ``$to_myhdl`` tasks. The VHDL
-co-simulation takes the ports of the top-level entity instead, when the
-simulation starts:
-
-* ``in`` ports are driven by MyHDL;
-* ``out`` and ``inout`` ports are read back into MyHDL.
-
-The design itself, for instance one converted with :func:`toVHDL`, is
-the top level. The keyword arguments of :class:`Cosimulation` are the
-port names. Ports should be ``std_logic``, ``std_logic_vector``,
-``unsigned``, ``signed``, ``ufixed`` or ``sfixed``. Fixed-point values
-are exchanged as their raw bits: an ``sfixba`` signal and an ``sfixed``
-port of the same bounds carry the same value.
+For usage, see :ref:`cosim-vhdl`.
 
 GHDL
 ^^^^
 
-The ``ghdl`` module uses the VPI of GHDL; ``make`` in
-``cosimulation/ghdl`` builds :file:`myhdl_vpi.vpi`. Analyse and elaborate
-the design with GHDL first, then run the executable with the module.
-GHDL reports names in lower case, so the keyword arguments must be in
-lower case::
-
-   % ghdl -a --std=08 bin2gray.vhd
-   % ghdl -e --std=08 -o bin2gray bin2gray
-
-   def bin2gray(B, G, width):
-       cmd = ['./bin2gray', '--vpi=./myhdl_vpi.vpi', '-gwidth=%d' % width]
-       return Cosimulation(cmd, b=B, g=G)
-
-For :func:`toVHDL` output, analyse the generated package
-:file:`pck_*_myhdl_*.vhd` before the design. :func:`toVHDL` turns
-parameters into constants, so there are no generics to set.
+The ``ghdl`` module uses the VPI of GHDL. VHDL has no user system
+tasks, so the module registers a start-of-simulation callback that walks
+the ports of the top-level entity: ``in`` ports make the ``FROM`` list,
+``out`` and ``inout`` ports the ``TO`` list. From there on it uses the
+same pipe protocol and the same scheduling as the Verilog modules, so
+the MyHDL side is unchanged.
 
 One MyHDL time unit is ``MYHDL_GHDL_SCALE`` femtoseconds (an environment
-variable, default 1000000: 1 ns), and MyHDL delta cycles are 1 fs steps in
-GHDL. A ``U``, ``X``, ``W`` or ``-`` bit reads as the initial value of the
-signal, and a ``Z`` as ``None``.
+variable, default 1000000: 1 ns), and MyHDL delta cycles are 1 fs steps
+in GHDL, as they are 1 ps steps in the Verilog modules. Values are read
+and written as binary strings: a ``U``, ``X``, ``W`` or ``-`` bit makes
+the signal read as its initial value, and a ``Z`` as ``None``.
+
+GHDL does not run a read-only-synch callback that is registered before
+the simulation starts, so the module enters time 0 with a zero-delay
+callback first.
 
 Questa and ModelSim
 ^^^^^^^^^^^^^^^^^^^
 
-VPI does not reach VHDL objects in Questa and ModelSim. The helper
-:file:`cosimulation/modelsim/test_vhdl/_questa.py` writes a small Verilog
-wrapper for the VHDL entity, with a reg per input and a wire per output
-that it passes to ``$from_myhdl`` and ``$to_myhdl``, and runs it with the
-Verilog module :file:`myhdl_vpi.so`. This needs a licence that allows
-mixed-language simulation.
+The VPI of Questa and ModelSim works on Verilog objects only. Rather than
+a module for their VHDL interfaces (FLI or VHPI), the Verilog module is
+reused through a mixed-language wrapper, as described in
+:ref:`cosim-vhdl-questa`.
 
 The tests in ``cosimulation/ghdl/test`` and
-``cosimulation/modelsim/test_vhdl`` show both flows, on hand-written VHDL
-and on :func:`toVHDL` output. For verification of converted designs
-without co-simulation, see also :ref:`conv-testbench`.
+``cosimulation/modelsim/test_vhdl`` run both flows on hand-written VHDL
+(``cosimulation/test/vhdl``) and on :func:`toVHDL` output, including a
+design with an existing VHDL unit.
