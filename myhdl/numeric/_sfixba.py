@@ -278,6 +278,11 @@ class sfixba(bitarray):
         elif isinstance(value, intbv):
             self._from_int(int(value), len(value), 0)
         elif _isNumeric(value):
+            if type(value) is bitarray and \
+                    (high, low) != (value.high, value.low):
+                # raw bits are a two's complement number at their own
+                # width, then put in the format given, as for sintba
+                value = sfixba(value)
             if value._val == 0:
                 self._zero(value, high, low)
             else:

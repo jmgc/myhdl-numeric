@@ -95,6 +95,36 @@ Other changes
   converted code agree. A ``sintba`` assigned to a
   wider ``uintba`` is zero-extended in VHDL too, as in simulation
   (:ref:`hwtypes-signed`).
+* :func:`verify` fails when the converted code's simulation stops on an
+  assertion after the last line the MyHDL simulation printed; before, the
+  shorter output was compared and the test passed.
+* Converted code computes what the simulation computes in more cases:
+
+  - in VHDL, ``+``, ``-`` and the shifts of ``uintba`` and ``sintba`` wrap
+    at the operands' width before the result is resized to the target, and
+    ``uintba`` minus an :class:`int` stays unsigned;
+  - an ``sfixba`` assigned to raw bits, or used in a :func:`concat`, gives
+    its bits by position (integer bits, sign-extended), as in simulation;
+    raw bits read by ``sfixba(raw, high, low)`` in a wider format are
+    sign-extended, in simulation too;
+  - ``sfixba`` shifts saturate and round as the type says;
+  - ``resize()`` of a ``sintba`` keeps the sign in VHDL (``t_resize``);
+  - ``swap`` of a vector whose low index is not 0 converts;
+  - in Verilog, a signed shift of an ``intbv`` expression is computed at
+    the target's width;
+  - ``//`` and ``%`` of an :class:`int` or a signed ``intbv`` floor, as in
+    Python, in VHDL and in Verilog (the numeric types keep VHDL's ``/``,
+    in simulation as well);
+  - a ``%`` among the arguments of ``print`` is a modulo in VHDL.
+
+* An :class:`int` wider than the 32-bit HDL ``integer`` converts, as
+  Python computes it: ``int()`` of a wide ``uintba``, ``sintba`` or
+  ``sfixba``, and an int literal expression such as ``2**40 - 1``, become
+  signed vectors wide enough for the value. Arithmetic on them gets the
+  width its result needs, a variable takes the widest value assigned to
+  it, and ``print`` gives the decimal number (``%d`` of a wide numeric
+  value too). Before, the value was cut to 32 bits or the HDL simulation
+  stopped on a bound check.
 * The manual teaches the numeric types and the ``@block`` API, and its
   conversion examples are the actual convertor output.
 

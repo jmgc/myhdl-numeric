@@ -102,6 +102,39 @@ place.
 * The examples in example/manual run under Python 3 with @block and the
   numeric types, as the manual shows them.
 
+* verify() fails when the HDL simulation stops on an assertion after the
+  last line the MyHDL simulation printed (the shorter output was compared
+  and the test passed), and restores sys.stdout when the MyHDL simulation
+  raises.
+
+* toVHDL: + - and shifts of uintba and sintba wrap at the operands' width
+  before the cast to the target (a wider target got the carry); uintba
+  minus an int stays unsigned; resize() of a sintba keeps the sign
+  (t_resize); sfixba shifts saturate and round; swap() of a vector whose
+  low index is not 0 converts.
+
+* An sfixba assigned to raw bits or used in concat() gives its bits by
+  position, in VHDL as in simulation and Verilog. sfixba(raw, high, low)
+  sign-extends raw bits into a wider format (it zero-extended them).
+
+* toVerilog: a signed shift of an intbv expression is computed at the
+  target's width ($signed made it self-determined and it overflowed).
+
+* // and % of an int or a signed intbv floor, as in Python, in VHDL
+  (t_floordiv) and in Verilog. The numeric types keep VHDL's "/".
+
+* toVHDL: a % among the arguments of print is a modulo (it was written as
+  two arguments to write and ghdl rejected it).
+
+* An int wider than the 32-bit HDL integer converts as Python computes it:
+  int() of a wide uintba, sintba or sfixba and int literal expressions
+  such as 2**40 - 1 become signed vectors wide enough for the value
+  (VHDL signed, Verilog signed reg). Arithmetic on them gets the width its
+  result needs, a variable takes the widest value assigned to it, and
+  print gives the decimal number (VHDL t_dstring), as does %d of a wide
+  numeric value. Before, the value was cut to 32 bits (Verilog) or the
+  simulation stopped on a bound check (VHDL).
+
 Release 0.9.0 11-Jul-2015 
 -------------------------
 

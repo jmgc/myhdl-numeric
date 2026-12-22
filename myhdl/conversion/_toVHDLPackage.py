@@ -116,6 +116,27 @@ package pck_myhdl_%(version)s is
     function c_s2u (arg: signed; size: natural) return unsigned;
 
     function c_s2s (arg: signed; size: natural) return signed;
+
+    function t_resize (arg: signed; size: natural) return signed;
+
+    function t_resize (arg: signed; size_res: signed) return signed;
+
+    function t_resize (arg: unsigned; size: natural) return unsigned;
+
+    function t_resize (arg: unsigned; size_res: unsigned) return unsigned;
+
+    -- Python's floor division: the quotient rounds toward minus infinity
+    -- (VHDL's "/" truncates; its "mod" already floors)
+    function t_floordiv (a, b: integer) return integer;
+
+    function t_floordiv (a, b: signed) return signed;
+
+    function t_floordiv (a: signed; b: integer) return signed;
+
+    function t_floordiv (a: integer; b: signed) return signed;
+
+    -- the decimal digits of a signed vector of any width
+    function t_dstring (arg: signed) return string;
 """
     if fixed:
         result += """
@@ -358,8 +379,9 @@ package body pck_myhdl_%(version)s is
     function swap(arg: std_logic_vector) return std_logic_vector is
         variable result: std_logic_vector(arg'range);
     begin
+        -- mirror within the range, whatever its low index
         for i in arg'range loop
-            result(i) := arg(arg'left - i);
+            result(i) := arg(arg'high + arg'low - i);
         end loop;
         return result;
     end function swap;
@@ -454,6 +476,91 @@ package body pck_myhdl_%(version)s is
         return tmp(o_left downto 0);
     end function c_s2s;
 
+    -- .resize() of a uintba or sintba: sign- or zero-extends when it
+    -- widens, keeps the low bits (wraps) when it narrows, as in simulation
+    -- (numeric_std resize keeps the sign bit of a signed value instead)
+    function t_resize (arg: signed; size: natural) return signed is
+    begin
+        return c_s2s(arg, size);
+    end function t_resize;
+
+    function t_resize (arg: signed; size_res: signed) return signed is
+    begin
+        return c_s2s(arg, size_res'length);
+    end function t_resize;
+
+    function t_resize (arg: unsigned; size: natural) return unsigned is
+    begin
+        return resize(arg, size);
+    end function t_resize;
+
+    function t_resize (arg: unsigned; size_res: unsigned) return unsigned is
+    begin
+        return resize(arg, size_res'length);
+    end function t_resize;
+
+    function t_floordiv (a, b: integer) return integer is
+        variable q: integer;
+    begin
+        q := a / b;
+        if (a rem b /= 0) and ((a < 0) /= (b < 0)) then
+            q := q - 1;
+        end if;
+        return q;
+    end function t_floordiv;
+
+    function t_floordiv (a, b: signed) return signed is
+        variable q: signed(a'length-1 downto 0);
+    begin
+        q := a / b;
+        if (a rem b /= 0) and ((a < 0) /= (b < 0)) then
+            q := q - 1;
+        end if;
+        return q;
+    end function t_floordiv;
+
+    function t_floordiv (a: signed; b: integer) return signed is
+        variable q: signed(a'length-1 downto 0);
+    begin
+        q := a / b;
+        if (a rem b /= 0) and ((a < 0) /= (b < 0)) then
+            q := q - 1;
+        end if;
+        return q;
+    end function t_floordiv;
+
+    function t_floordiv (a: integer; b: signed) return signed is
+    begin
+        return t_floordiv(to_signed(a, b'length), b);
+    end function t_floordiv;
+
+    function t_dstring (arg: signed) return string is
+        -- one bit more, so that the most negative value can be negated
+        variable v: signed(arg'length downto 0) := resize(arg, arg'length + 1);
+        variable digits: string(1 to arg'length + 2);
+        variable i: natural := digits'high;
+    begin
+        if is_x(arg) then
+            -- as to_integer gives for a metavalue
+            return "0";
+        end if;
+        if arg(arg'left) = '1' then
+            v := -v;
+        end if;
+        loop
+            digits(i) := character'val(character'pos('0') +
+                                       to_integer(v rem 10));
+            i := i - 1;
+            v := v / 10;
+            exit when v = 0;
+        end loop;
+        if arg(arg'left) = '1' then
+            digits(i) := '-';
+            i := i - 1;
+        end if;
+        return digits(i + 1 to digits'high);
+    end function t_dstring;
+
     procedure finish_simulation is
     begin
         assert False report "End of Simulation" severity Failure;
@@ -519,8 +626,12 @@ package body pck_myhdl_%(version)s is
     end function floor;
 
     function swap(arg: sfixed) return sfixed is
+        variable result: sfixed(arg'range);
     begin
-        return sfixed(swap(std_logic_vector(arg)));
+        -- to_slv and to_sfixed, not type casts: the low index of an
+        -- sfixed with a fraction is negative
+        result := to_sfixed(swap(to_slv(arg)), arg'high, arg'low);
+        return result;
     end function swap;
 
     function c_l2f (arg: std_logic; high: integer; low: integer) return sfixed is
@@ -554,12 +665,14 @@ package body pck_myhdl_%(version)s is
         end if;
         xarg   := abs(arg);
         result := UNRESOLVED_ufixed (xarg (left_index downto right_index));
-        return to_unsigned(result, size);
+        -- the fraction is dropped, as uintba(f) does in simulation
+        return to_unsigned(result, size, fixed_saturate, fixed_truncate);
     end function c_f2u;
 
     function c_f2s (arg: sfixed; size: natural) return signed is
     begin
-        return to_signed(arg, size);
+        -- the fraction is dropped, as sintba(f) does in simulation
+        return to_signed(arg, size, fixed_saturate, fixed_truncate);
     end function c_f2s;
 
     function c_f2f (arg: sfixed;

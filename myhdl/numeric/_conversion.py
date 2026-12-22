@@ -28,7 +28,8 @@ numeric_types = (bitarray, sintba, uintba, sfixba)
 
 numeric_functions_dict = {bitarray.resize: 'resize',
                           bitarray.swap: 'swap',
-                          sintba.resize: 'resize',
+                          # uintba inherits it: t_resize of the package
+                          sintba.resize: 't_resize',
                           sfixba.scalb: 'scalb',
                           sfixba.floor: 'floor',
                           sfixba.abs: 'abs',

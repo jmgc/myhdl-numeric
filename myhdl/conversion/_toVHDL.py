@@ -71,7 +71,8 @@ from .._resolverefs import _suffixer
 from .._simulator import now, _simulator
 from .._util import _isTupleOfInts, _isTupleOfFloats, _isTupleOfBitArray
 from ..conversion._analyze import _analyzeSigs, _analyzeMems, \
-    _analyzeGens, _analyzeTopFunc, _Ram, _Rom
+    _analyzeGens, _analyzeTopFunc, _Ram, _Rom, _valueOf, _PyInt, \
+    _signedBits
 from ..conversion._misc import _error, _kind, _context, \
     _ConversionMixin, _Label, _genUniqueSuffix, _isConstant
 from ..conversion._toVHDLPackage import _package
@@ -2682,7 +2683,7 @@ _library_names = frozenset('''
     bool c_f2f c_f2s c_f2u c_i2f c_i2s c_i2u c_l2f c_l2s c_l2u c_n2u c_s2f
     c_s2r c_s2s c_s2u c_str2f c_u2f c_u2r c_u2s c_u2u ceil_log2
     finish_simulation floor my_resize slice stdl swap t_f2f t_f2s t_f2u
-    t_i2f t_s2f t_u2f tern_op
+    t_i2f t_s2f t_u2f t_resize t_floordiv t_dstring tern_op
 '''.split())
 
 
@@ -2844,6 +2845,11 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         return '"%s"' % bin(item, len(var))
 
     def inferCast(self, node, vhd, ori):
+        if getattr(node, 'rawConcat', False) and type(ori) is vhd_unsigned \
+                and isinstance(vhd, (vhd_signed, vhd_sfixed)):
+            # a concat result is raw bits, typed unsigned'(...): a signed
+            # target reads it as two's complement, as in simulation
+            ori = vhd_vector(ori.size)
         pre, suf = "", ""
         if isinstance(vhd, vhd_nat):
             if type(ori) is vhd_vector:
@@ -2886,7 +2892,10 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                     # results are equivalent, and this is more easy to read.
                     pre, suf = "c_s2u(", ", %s)" % vhdl(vhd.size)
             elif isinstance(ori, vhd_sfixed):
-                if vhd.trunc or ori.trunc:
+                if getattr(node, 'bitsOf', False):
+                    # its bits (a concat argument), not its value
+                    pre, suf = "unsigned(to_slv(", "))"
+                elif vhd.trunc or ori.trunc:
                     pre, suf = "t_f2u(", ", %s)" % vhdl(vhd.size)
                 else:
                     pre, suf = "c_f2u(", ", %s)" % vhdl(vhd.size)
@@ -2997,11 +3006,10 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 else:
                     self.raiseError(node, _error.InconsistentType, f"Vector size mismatch {vhd.size} < {ori.size}")
             elif isinstance(ori, vhd_sfixed):
-                size = ori.size[0] - ori.size[1] + 1
-                if vhd.size == size:
-                    pre, suf = "std_logic_vector(", ")"
-                else:
-                    self.raiseError(node, _error.InconsistentType, f"Vector size mismatch {vhd.size} != {size}")
+                # raw bits take the bits of an sfixba by position, as in
+                # simulation: its integer bits, sign-extended or cut to
+                # the width of the target; the fraction bits are dropped
+                pre, suf = "std_logic_vector(t_f2s(", ", %s))" % vhdl(vhd.size)
             elif isinstance(ori, vhd_vector):
                 if vhd.size != ori.size:
                     self.raiseError(node, _error.InconsistentType, f"Vector size mismatch: {vhd.size} != {ori.size}")
@@ -3090,12 +3098,27 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
     def dedent(self):
         self.ind = self.ind[:-4]
 
+    def wideConst(self, node):
+        """ An int literal expression an integer cannot hold: a signed
+        literal of its width. """
+        pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
+        self.write(pre)
+        self.write(node.vhdOri.literal(node.wideConst, prefixed=True))
+        self.write(suf)
+
     def visit_BinOp(self, node):
+        if hasattr(node, 'wideConst'):
+            self.wideConst(node)
+            return
         if isinstance(node.op, (ast.LShift, ast.RShift)):
             self.shiftOp(node)
         elif isinstance(node.op, (ast.BitAnd, ast.BitOr, ast.BitXor)):
             self.BitOp(node)
-        elif isinstance(node.op, ast.Mod) and (self.context == _context.PRINT):
+        elif isinstance(node.op, ast.Mod) and \
+                (self.context == _context.PRINT) and \
+                isinstance(node.left, ast.Constant) and \
+                isinstance(node.left.value, str):
+            # "format" % args; a modulo among print's arguments is a modulo
             self.visit(node.left)
             self.write(", ")
             self.visit(node.right)
@@ -3121,10 +3144,29 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
     def BinOp(self, node):
         pre, suf = self.inferBinaryOpCast(node, node.left, node.right, node.op)
         self.write(pre)
-        self.visit(node.left)
-        self.write(" %s " % opmap[type(node.op)])
-        self.visit(node.right)
+        if self._floorsLikePython(node):
+            self.write("t_floordiv(")
+            self.visit(node.left)
+            self.write(", ")
+            self.visit(node.right)
+            self.write(")")
+        else:
+            self.visit(node.left)
+            self.write(" %s " % opmap[type(node.op)])
+            self.visit(node.right)
         self.write(suf)
+
+    @staticmethod
+    def _floorsLikePython(node):
+        """ int and intbv // floors, as in Python; VHDL's "/" truncates.
+        The numeric types keep VHDL's "/", as their Python model does. """
+        if not isinstance(node.op, ast.FloorDiv):
+            return False
+        if _isNumeric(_valueOf(node.left.obj)) or \
+                _isNumeric(_valueOf(node.right.obj)):
+            return False
+        return isinstance(node.vhdOri, (vhd_int, vhd_signed)) and \
+            not isinstance(node.vhdOri, vhd_sfixed)
 
     def inferShiftOpCast(self, node, left, right, op):
         if isinstance(left.vhd, vhd_sfixed):
@@ -3178,6 +3220,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         self.write(")")
 
     def visit_UnaryOp(self, node):
+        if hasattr(node, 'wideConst'):
+            self.wideConst(node)
+            return
         if isinstance(node.op, ast.USub) and \
                 isinstance(node.operand, ast.Num):
             n = node.operand.n
@@ -3424,6 +3469,15 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                                     "Strings with length > 1")
                 else:
                     node.args[0].s = ord(node.args[0].s)
+        elif f is int and getattr(node, 'wideInt', False):
+            # wider than an integer: a signed vector of the value's width
+            opening, closing = '', ''
+            pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
+            arg = node.args[0]
+            if isinstance(arg.vhdOri, vhd_sfixed):
+                # rounds as to_integer(sfixed) does
+                opening, closing = "to_signed(", ", %d)" % len(node.obj)
+                arg.vhd = arg.vhdOri
         elif f is int:
             opening, closing = '', ''
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
@@ -3517,6 +3571,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
         elif f is concat:
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             opening, closing = "unsigned'(", ")"
+            if getattr(node, 'fixedBits', None):
+                opening = "to_sfixed(std_logic_vector(unsigned'("
+                closing = ")), %s, 0)" % (node.fixedBits - 1)
             sep = " & "
         elif hasattr(node, 'tree'):
             pre, suf = self.inferCast(node, node.vhd, node.tree.vhd)
@@ -3628,6 +3685,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             self.write(suf)
 
     def visit_Constant(self, node):
+        if hasattr(node, 'wideConst'):
+            self.wideConst(node)
+            return
         if node.value is None:
             # NameConstant
             node.id = str(node.value)
@@ -3791,6 +3851,10 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             else:
                 start, stop, step = args
         assert step is None
+        for bound in (start, stop):
+            if isinstance(getattr(bound, 'obj', None), _PyInt):
+                # a wide Python int as a loop bound: to an integer
+                bound.vhd = vhd_int()
         # #        if node.breakLabel.isActive:
         # #             self.write("begin: %s" % node.breakLabel)
         # #             self.writeline()
@@ -4090,6 +4154,23 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                     a = node.args[argnr]
                     argnr += 1
                     hexa = False
+                    wide = _wideDecimal(a, s.conv)
+                    if wide:
+                        # more than an integer holds: decimal digits of
+                        # a signed vector, as Python prints the number
+                        a.vhd = vhd_signed(wide)
+                        self.write("write(print, t_dstring(")
+                        self.context = _context.PRINT
+                        self.visit(a)
+                        self.context = None
+                        self.write(")")
+                        if s.justified == 'LEFT':
+                            self.write(", justified=>LEFT")
+                        if s.width:
+                            self.write(", field=>%s" % s.width)
+                        self.write(");")
+                        self.writeline()
+                        continue
                     if s.conv is int:
                         a.vhd = vhd_int()
                     else:
@@ -4751,6 +4832,30 @@ def _symbolicFixedLiteral(value, size):
     return "to_sfixed(%s, %s, %s)" % (text, vhdl(size[0]), vhdl(size[1]))
 
 
+def _wideDecimal(node, conv):
+    """ The signed width of a value print gives in decimal that an integer
+    cannot hold, else 0: a wide Python int, or a numeric value printed
+    with %d. """
+    obj = _valueOf(getattr(node, 'obj', None))
+    if isinstance(obj, _PyInt):
+        return len(obj)
+    if conv is int and _isNumeric(obj) and type(obj) is not bitarray:
+        bits = _signedBits(node)
+        return bits if bits > 32 else 0
+    return 0
+
+
+def _wrapsAtWidth(node):
+    """True when an arithmetic expression node has a uintba, sintba or
+    sfixba value: it wraps at the width of its operands, as numeric_std
+    and fixed_pkg do, so the operands are not widened to the target first
+    (an intbv does not wrap, and is)."""
+    obj = getattr(node, 'obj', None)
+    if isinstance(obj, _Signal):
+        obj = obj._init
+    return _isNumeric(obj) and type(obj) is not bitarray
+
+
 def _isRawBits(node):
     """True when an expression node holds raw bits: a plain bitarray
     (a concat result, a ConcatSignal, or a variable or signal of that
@@ -5149,6 +5254,9 @@ class vhd_vector(vhd_type):
 
     @staticmethod
     def inferBinaryOpCast(node, left, right, op):
+        if _wrapsAtWidth(node):
+            # the result is cast to the target after the operation
+            return
         ns, os = node.vhd.size, node.vhdOri.size
         if type(ns) is tuple:
             ns = ns[0] + 1
@@ -5199,6 +5307,8 @@ class vhd_vector(vhd_type):
 
     @staticmethod
     def inferShiftOpCast(node, left, right, op):
+        if _wrapsAtWidth(node):
+            return
         ns, os = node.vhd.size, node.vhdOri.size
         ds = ns - os
         if ds > 0:
@@ -5954,14 +6064,27 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
                 elif isinstance(a.vhd, vhd_signed):
                     a.vhd = vhd_unsigned(a.vhd.size)
                 elif isinstance(a.vhd, vhd_sfixed):
+                    # the bits of an sfixba, not its value
                     a.vhd = vhd_unsigned(a.vhd.size[0] - a.vhd.size[1] + 1)
+                    a.bitsOf = True
                 elif type(a.vhd) is vhd_vector:
                     # raw bits (std_logic_vector), e.g. a ConcatSignal
                     a.vhd = vhd_unsigned(a.vhd.size)
                 s += a.vhd.size
-            node.vhd = vhd_unsigned(s)
+            if isinstance(node.obj, sfixba):
+                # an sfixba first gives an sfixba: the bits read as an
+                # sfixed with no fraction
+                node.vhd = vhd_sfixed((s - 1, 0))
+                node.fixedBits = s
+            else:
+                node.vhd = vhd_unsigned(s)
+                # raw bits: a signed target reads them as two's complement
+                node.rawConcat = type(node.obj) is bitarray
         elif f is bool:
             node.vhd = vhd_boolean()
+        elif f is int and getattr(node, 'wideInt', False):
+            node.vhd = vhd_signed(len(node.obj))
+            node.args[0].vhd = vhd_signed(len(node.obj))
         elif f in (int, ord):
             node.vhd = vhd_int()
             node.args[0].vhd = vhd_int()
@@ -6276,6 +6399,10 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         node.vhdOri = copy(node.vhd)
 
     def visit_Constant(self, node):
+        if hasattr(node, 'wideConst'):
+            node.vhd = vhd_signed(len(node.obj))
+            node.vhdOri = copy(node.vhd)
+            return
         if node.value is None:
             # NameConstant
             node.vhd = inferVhdlObj(node.value)
@@ -6321,6 +6448,10 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         node.vhdOri = copy(node.vhd)
 
     def visit_BinOp(self, node):
+        if hasattr(node, 'wideConst'):
+            node.vhd = vhd_signed(len(node.obj))
+            node.vhdOri = copy(node.vhd)
+            return
         self.generic_visit(node)
         if isinstance(node.op, (ast.LShift, ast.RShift)):
             self.inferShiftType(node)
@@ -6339,7 +6470,10 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
             node.rawBits = True
             if not isinstance(node.left.vhd, vhd_unsigned):
                 node.left.vhd = vhd_unsigned(node.left.vhd.size)
-        node.left.vhd.trunc = True
+        if not isinstance(node.left.vhd, vhd_sfixed):
+            # an sfixba shift result is assigned like any sfixba value:
+            # it saturates and rounds into the target, as in simulation
+            node.left.vhd.trunc = True
         node.vhd = copy(node.left.vhd)
         node.right.vhd = vhd_nat()
         node.vhdOri = copy(node.vhd)
@@ -6405,7 +6539,8 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
                 left.vhd = vhd_signed(left.vhd.size + 1)
         elif isinstance(left.vhd, vhd_unsigned):
             if isinstance(right.vhd, vhd_nat):
-                if isinstance(op, ast.Sub):
+                # a uintba minus a natural wraps, as in numeric_std
+                if isinstance(op, ast.Sub) and not _wrapsAtWidth(node):
                     left.vhd = vhd_signed(left.vhd.size + 1)
             elif isinstance(right.vhd, vhd_int):
                 left.vhd = vhd_signed(left.vhd.size + 1)
@@ -6525,6 +6660,10 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         node.vhdOri = copy(node.vhd)
 
     def visit_UnaryOp(self, node):
+        if hasattr(node, 'wideConst'):
+            node.vhd = vhd_signed(len(node.obj))
+            node.vhdOri = copy(node.vhd)
+            return
         self.visit(node.operand)
         node.vhd = copy(node.operand.vhd)
         if isinstance(node.op, ast.Not):
@@ -6544,6 +6683,12 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
                 raise ToVHDLError(_error.NotSupported,
                                   "Cannot invert natural or "
                                   "integer values")
+        if isinstance(getattr(node, 'obj', None), _PyInt) and \
+                not isinstance(node.op, ast.Not):
+            # a wide Python int: the operand at the result's width, so
+            # that negating the most negative value does not overflow
+            node.operand.vhd = vhd_signed(len(node.obj))
+            node.vhd = vhd_signed(len(node.obj))
         node.vhdOri = copy(node.vhd)
 
     def visit_While(self, node):

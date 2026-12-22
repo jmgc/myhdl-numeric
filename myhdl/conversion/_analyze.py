@@ -29,6 +29,7 @@ import sys
 from types import FunctionType, MethodType
 import re
 import ast
+import warnings
 import builtins
 
 import myhdl
@@ -62,6 +63,98 @@ from ..numeric._bitarray import bitarray, _isNumeric, _isIntbv
 def _valueOf(obj):
     """ The value of a signal, or the object itself. """
     return obj._init if isinstance(obj, _Signal) else obj
+
+
+class _PyInt(intbv):
+    """ The type the convertors give a Python int wider than an HDL integer
+    (32 bits), such as int() of a wide uintba: a signed vector wide enough
+    for its value. It prints in decimal, as an int does. """
+    _python_int = True
+
+
+def _pyInt(bits):
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', PendingDeprecationWarning)
+        return _PyInt(0, min=-2**(bits - 1), max=2**(bits - 1))
+
+
+_constOps = {
+    ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b,
+    ast.Mult: lambda a, b: a * b, ast.FloorDiv: lambda a, b: a // b,
+    ast.Mod: lambda a, b: a % b, ast.Pow: lambda a, b: a ** b,
+    ast.LShift: lambda a, b: a << b, ast.RShift: lambda a, b: a >> b,
+    ast.BitAnd: lambda a, b: a & b, ast.BitOr: lambda a, b: a | b,
+    ast.BitXor: lambda a, b: a ^ b,
+    ast.USub: lambda a: -a, ast.UAdd: lambda a: a, ast.Invert: lambda a: ~a,
+}
+
+
+def _constInt(node):
+    """ The value of an expression of int literals, else None. """
+    try:
+        if isinstance(node, ast.Constant):
+            v = node.value
+            return v if isinstance(v, int) and not isinstance(v, bool) \
+                else None
+        if isinstance(node, ast.BinOp) and type(node.op) in _constOps:
+            a, b = _constInt(node.left), _constInt(node.right)
+            if a is None or b is None or \
+                    (isinstance(node.op, ast.Pow) and b < 0):
+                return None
+            return _constOps[type(node.op)](a, b)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _constOps:
+            a = _constInt(node.operand)
+            return None if a is None else _constOps[type(node.op)](a)
+    except (ArithmeticError, ValueError):
+        return None
+    return None
+
+
+def _markWideConst(node):
+    """ An int literal expression an HDL integer cannot hold: a wide Python
+    int, which the convertors write as a vector literal. """
+    val = _constInt(node)
+    if val is not None and not -2**31 <= val < 2**31:
+        node.obj = _pyInt(max(val, -val - 1).bit_length() + 1)
+        node.wideConst = val
+
+
+def _operandValue(node):
+    """ The object of an operand, as an operation sizes its result: the
+    value of a wide int literal, not its type. """
+    if hasattr(node, 'wideConst'):
+        return node.wideConst
+    obj = getattr(node, 'obj', None)
+    return obj._val if isinstance(obj, _Signal) else obj
+
+
+def _wideIntVar(cur, new):
+    """ The width of a variable assigned these Python ints, when one of
+    them is wide, else 0. """
+    objs = (cur, new)
+    if not any(isinstance(o, _PyInt) for o in objs) or \
+            not all(isinstance(o, (int, _PyInt)) for o in objs):
+        return 0
+    return max(len(o) if isinstance(o, _PyInt) else 32 for o in objs)
+
+
+def _signedBits(node):
+    """ The signed width an operand of a wide int expression needs. """
+    obj = _valueOf(getattr(node, 'obj', None))
+    if isinstance(obj, bool):
+        return 2
+    if isinstance(obj, int):
+        if isinstance(node, ast.Constant):
+            return max(obj, -obj - 1).bit_length() + 1
+        return 32
+    if isinstance(obj, intbv):
+        return len(obj) if obj.min is not None and obj.min < 0 \
+            else len(obj) + 1
+    if _isNumeric(obj) and type(obj) is not bitarray:
+        if isinstance(obj, sfixba):
+            return obj.high
+        return len(obj) if obj.is_signed else len(obj) + 1
+    return 32
 
 
 def _makeName(n, prefixes, case=None):
@@ -595,18 +688,56 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         except TypeError as e:
             self.raiseError(node, _error.NotSupported, e)
 
+    @staticmethod
+    def _wideIntBits(arg):
+        """ The signed width int() of a uintba, sintba or sfixba needs, if
+        it is wider than an HDL integer (32 bits), else 0. """
+        value = _valueOf(getattr(arg, 'obj', None))
+        if not _isNumeric(value) or type(value) is bitarray:
+            return 0
+        bits = _signedBits(arg)
+        return bits if bits > 32 else 0
+
+    @staticmethod
+    def _wideIntResult(node):
+        """ A Python int expression with a wide int operand stays wide,
+        with room for its value: Python's int does not overflow. """
+        operands = [node.left, node.right] if isinstance(node, ast.BinOp) \
+            else [node.operand]
+        if not any(isinstance(_valueOf(getattr(n, 'obj', None)), _PyInt)
+                   for n in operands) or _isNumeric(node.obj):
+            return
+        widths = [_signedBits(n) for n in operands]
+        op = node.op
+        if isinstance(op, (ast.Add, ast.Sub)):
+            bits = max(widths) + 1
+        elif isinstance(op, ast.Mult):
+            bits = sum(widths)
+        elif isinstance(op, (ast.FloorDiv, ast.USub)):
+            bits = widths[0] + 1
+        elif isinstance(op, ast.Mod):
+            bits = widths[1]
+        elif isinstance(op, ast.LShift):
+            amount = _valueOf(getattr(node.right, 'obj', None))
+            if not isinstance(node.right, ast.Constant):
+                return
+            bits = widths[0] + amount
+        elif isinstance(op, (ast.RShift, ast.UAdd, ast.Invert)):
+            bits = widths[0]
+        elif isinstance(op, (ast.BitAnd, ast.BitOr, ast.BitXor)):
+            bits = max(widths)
+        else:
+            return
+        node.obj = _pyInt(bits)
+
     def visit_BinOp(self, node):
         bit_operators = (ast.BitAnd, ast.BitOr, ast.BitXor)
         self.visit(node.left)
         self.visit(node.right)
         # Not compatible with collections
         if hasattr(node.left, 'obj') and hasattr(node.right, 'obj'):
-            l = node.left.obj
-            if isinstance(l, _Signal):
-                l = l._val
-            r = node.right.obj
-            if isinstance(r, _Signal):
-                r = r._val
+            l = _operandValue(node.left)
+            r = _operandValue(node.right)
             if not isinstance(node.op, bit_operators):
                 if isinstance(l, bool):
                     l = int(l)
@@ -644,8 +775,10 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                 pass
             elif isinstance(node.obj, (int, intbv)):
                 node.obj = int(node.obj)
+            self._wideIntResult(node)
         else:
             node.obj = int(-1)
+        _markWideConst(node)
 
     def visit_BoolOp(self, node):
         for n in node.values:
@@ -667,6 +800,8 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                      (isinstance(node.obj, _Signal) and
                       _isNumeric(node.obj._init))):
             node.obj = int(-1)
+            self._wideIntResult(node)
+        _markWideConst(node)
 
     def visit_Attribute(self, node):
         if isinstance(node.ctx, ast.Store):
@@ -780,7 +915,11 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                     self.raiseError(node, _error.ModbvRange, n)
             if n in self.tree.vardict:
                 curObj = self.tree.vardict[n]
-                if isinstance(obj, type(curObj)):
+                wide = _wideIntVar(curObj, obj)
+                if wide:
+                    # a Python int variable: wide enough for every value
+                    self.tree.vardict[n] = _pyInt(wide)
+                elif isinstance(obj, type(curObj)):
                     if isinstance(obj, int) and obj < 0:
                         self.tree.vardict[n] = obj
                 elif isinstance(curObj, type(obj)):
@@ -802,7 +941,7 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                     pass
                 else:
                     self.raiseError(node, _error.TypeMismatch, n)
-                if getNrBits(obj) != getNrBits(curObj):
+                if not wide and getNrBits(obj) != getNrBits(curObj):
                     self.raiseError(node, _error.NrBitsMismatch, n)
             else:
                 self.tree.vardict[n] = obj
@@ -882,14 +1021,23 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         elif f is bool:
             node.obj = bool()
         elif f in _flatten(int, ord):
-            try:
-                if self.getVal(node) < 0:
+            bits = self._wideIntBits(node.args[0]) \
+                if f is int and len(node.args) == 1 else 0
+            if bits:
+                # Python's int has no width: the converted code keeps the
+                # value as a signed vector, which converts as a signed
+                # intbv expression does
+                node.obj = _pyInt(bits)
+                node.wideInt = True
+            else:
+                try:
+                    if self.getVal(node) < 0:
+                        node.obj = int(-1)
+                    else:
+                        node.obj = int(0)
+                except ConversionError:
+                    # To have a default value in case the conversion fails.
                     node.obj = int(-1)
-                else:
-                    node.obj = int(0)
-            except ConversionError:
-                # To have a default value in case the conversion fails.
-                node.obj = int(-1)
         # elif f in (posedge , negedge):
         #     node.obj = _EdgeDetector()
         elif f is float:
@@ -1076,6 +1224,7 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         elif isinstance(node.value, str):
             # Str
             node.obj = node.value
+        _markWideConst(node)
 
     def visit_Continue(self, node):
         self.labelStack[-1].isActive = True

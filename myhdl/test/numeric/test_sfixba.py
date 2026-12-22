@@ -1258,5 +1258,19 @@ def test_sfixba_from_bitarray():
     assert c == sfixba(22, c), f"bitarray & sfixba failed: {c} != {sfixba(22, c)}"
 
 
+
+def test_raw_bits_read_as_twos_complement():
+    # raw bits are read as a two's complement number at their own width,
+    # as sintba does, whatever the format they are put in
+    from myhdl import bitarray
+    raw = bitarray('110111101')
+    assert float(sfixba(raw)) == -67
+    assert float(sfixba(raw, 9, 0)) == -67
+    assert float(sfixba(raw, 12, -2)) == -67
+    assert float(sfixba(raw, sfixba(0, 12, -2))) == -67
+    assert int(sintba(raw, 12)) == -67
+    assert float(sfixba(bitarray('010'), 6, -1)) == 2
+
+
 if __name__ == "__main__":
     unittest.main()

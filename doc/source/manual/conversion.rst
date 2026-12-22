@@ -278,7 +278,9 @@ Supported types
 
 The most important restriction regards object types.  Only a limited
 amount of types can be converted. Python :class:`int` is mapped
-to Verilog or VHDL integers. All
+to Verilog or VHDL integers; a value wider than their 32 bits, such as
+``int()`` of a wide numeric value or ``2**40``, becomes a signed vector
+wide enough for it (:ref:`conv-wide-int`). All
 other supported types need to have a defined bit width. The
 supported types are the Python :class:`bool` type, the numeric types
 ``uintba``, ``sintba``, ``sfixba`` and ``bitarray`` (see :ref:`hwtypes`),
@@ -483,6 +485,20 @@ converter.
 :func:`int`
    This function can be used to typecast an object explicitly to its integer
    interpretation.
+
+.. _conv-wide-int:
+
+Integers wider than 32 bits
+   Python's :class:`int` has no width; the HDL ``integer`` has 32 bits. An
+   ``int()`` of a ``uintba``, ``sintba`` or ``sfixba`` whose value may not
+   fit in 32 signed bits, and an expression of int literals whose value
+   does not fit, convert to a signed vector (VHDL ``signed``, Verilog
+   ``reg signed``) wide enough for the value. Arithmetic on such a value
+   gets the width its result needs, as a Python :class:`int` never
+   overflows; a variable takes the width of the widest value assigned to
+   it; ``print`` writes the decimal number. Where the HDL needs an integer,
+   as an index or a loop bound, the value is converted to one and must fit
+   in 32 bits.
 
 
 Docstrings
@@ -907,11 +923,11 @@ Known issues
 ============
 
 Verilog and VHDL integers are 32 bit wide
-   Usually, Verilog and VHDL integers are 32 bit wide. In contrast,
-   Python is moving toward integers with undefined width. Python
-   :class:`int` is mapped to Verilog
-   integers; so for values wider than 32 bit this mapping is
-   incorrect.
+   Python :class:`int` is mapped to the 32-bit HDL integer. ``int()`` of a
+   wide numeric value and wide int literals convert to wide signed vectors
+   (:ref:`conv-wide-int`), but an :class:`int` variable or signal that
+   only holds narrow values in its declaration, and then a wider one
+   computed from other integers, stays a 32-bit integer.
 
 Inconsistent place of the sensitivity list inferred from ``always_comb``.
    The semantics of ``always_comb``, both in Verilog and MyHDL, is to

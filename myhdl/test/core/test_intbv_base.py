@@ -238,7 +238,10 @@ def test_bitarray_operands_keep_raw_bits():
     assert repr(b8 & b3) == "bitarray('00000000', high=8, low=0)"
     # sfixba construction and in-place operators (values fail if these
     # sites read the bitarray through bitarray.signed())
-    assert repr(sfixba(b3, 4, 0)) == 'sfixba(+0x5., high=4, low=0)'
+    # raw bits are two's complement at their own width, as sintba reads
+    # them; .unsigned() adds the zero bit that keeps them positive
+    assert repr(sfixba(b3, 4, 0)) == 'sfixba(-0x3., high=4, low=0)'
+    assert repr(sfixba(b3.unsigned(), 4, 0)) == 'sfixba(+0x5., high=4, low=0)'
     x = sfixba(1.5, 4, -2)
     x += bitarray(0b11, 1, -1)
     assert repr(x) == 'sfixba(+0x1.0, high=4, low=-2)'

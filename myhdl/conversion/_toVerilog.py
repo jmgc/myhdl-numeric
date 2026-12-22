@@ -52,7 +52,7 @@ from .._ShadowSignal import _TristateSignal, _TristateDriver, _SliceSignal
 from ..conversion._misc import (_error, _kind, _context,
                                 _ConversionMixin, _Label, _genUniqueSuffix, _isConstant)
 from ..conversion._analyze import (_analyzeSigs, _analyzeGens, _analyzeTopFunc,
-                                   _Ram, _Rom)
+                                   _Ram, _Rom, _PyInt, _signedBits)
 from ..conversion._verilogNumeric import (NumericFunctions, Dynamic,
                                           DynamicBranch, is_numeric,
                                           proto_of, raw_literal, raw_value,
@@ -60,6 +60,7 @@ from ..conversion._verilogNumeric import (NumericFunctions, Dynamic,
 from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
 from ..numeric._sfixba import sfixba, fixmath
 from ..numeric._uintba import uintba
+from ..numeric._sintba import sintba
 from ..numeric._conversion import numeric_functions_dict, raw_bits_methods, \
     to_signed_methods, to_unsigned_methods
 from collections.abc import Callable
@@ -1005,6 +1006,9 @@ class _NumericVisitorMixin:
         if isinstance(obj, bool) or \
                 (isinstance(obj, _Signal) and obj._type is bool):
             return Dynamic(self.capture(node), bool)
+        if isinstance(obj, _PyInt):
+            # a Python int wider than a Verilog integer
+            return Dynamic(self.capture(node), int, len(obj))
         if isinstance(obj, int) or \
                 (isinstance(obj, _Signal) and obj._type in (int, intbv)) or \
                 isinstance(obj, intbv):
@@ -1139,6 +1143,11 @@ class _NumericVisitorMixin:
                 return getattr(obj, attr)(*values)
 
             code, _ = self.numCall(node, attr, method, operands)
+            self.write(code)
+            return True
+        if f is int and len(args) == 1 and getattr(node, 'wideInt', False):
+            # wider than a Verilog integer: a signed value of its width
+            code = self.numWideInt(args[0], len(node.obj))
             self.write(code)
             return True
         if f in (int, abs) and len(args) == 1 and self.isNumeric(args[0]):
@@ -1391,6 +1400,18 @@ class _NumericVisitorMixin:
                 return result, suite
         return result, else_
 
+    def numWideInt(self, node, bits):
+        """The Verilog code of int() of a numeric value, as a signed value
+        of the given width (wider than a Verilog integer)."""
+        def wide(value):
+            if isinstance(value, sfixba):
+                # rounds as int() does
+                value = value.resize(value.high, 0)
+            return sintba(value, bits)
+        code, _ = self.numCall(node, 'int%d' % bits, wide,
+                               [self.numOperand(node)], params=(bits,))
+        return code
+
     def numPrintValue(self, node, conv=str, spec=''):
         """$write statements for a value printed with a format spec."""
         static, value = self.numStatic(node)
@@ -1409,6 +1430,11 @@ class _NumericVisitorMixin:
             spec = 'd'
         if is_numeric(obj):
             if conv is int:
+                bits = _signedBits(node)
+                if bits > 32:
+                    code = self.numWideInt(node, bits)
+                    self.write('$write("%%0d", %s);' % code)
+                    return
                 code, _ = self.numCall(node, 'int', _num_int,
                                        [self.numOperand(node)])
                 self.write('$write("%%0d", %s);' % code)
@@ -1446,7 +1472,7 @@ class _NumericVisitorMixin:
             self.writeline()
             self.write("endcase")
             return
-        isint = isinstance(obj, int) or isbool or \
+        isint = isinstance(obj, (int, _PyInt)) or isbool or \
             (isinstance(obj, _Signal) and obj._type is int) or \
             (isinstance(node, ast.Call) and
              self.getObj(node.func) is now)
@@ -1722,6 +1748,23 @@ class _ConvertVisitor(_NumericVisitorMixin, ast.NodeVisitor, _ConversionMixin):
         self.write(")")
 
     def visit_BinOp(self, node):
+        if self.wideIntOpen(node):
+            self.visit_BinOp_(node)
+            self.write(")")
+        else:
+            self.visit_BinOp_(node)
+
+    def wideIntOpen(self, node):
+        """ A wide Python int expression is computed at the width of its
+        value: a signed zero of that width makes it the width of the whole
+        expression, which a self-determined context (a $write argument)
+        would otherwise not give. """
+        if isinstance(getattr(node, 'obj', None), _PyInt):
+            self.write("(%d'sd0 + " % len(node.obj))
+            return True
+        return False
+
+    def visit_BinOp_(self, node):
         if isinstance(node.op, ast.Mod) and self.context == _context.PRINT:
             self.visit(node.left)
             self.write(", ")
@@ -1729,14 +1772,15 @@ class _ConvertVisitor(_NumericVisitorMixin, ast.NodeVisitor, _ConversionMixin):
         elif self.isNumeric(node) or self.isNumeric(node.left) or \
                 self.isNumeric(node.right):
             self.numBinOp(node)
+        elif isinstance(node.op, (ast.FloorDiv, ast.Mod)) and \
+                (self._mayBeNegative(node.left) or
+                 self._mayBeNegative(node.right)):
+            self.floorDivMod(node)
         else:
-            if isinstance(node.op, ast.RShift):
-                # Additional cast to signed of the full expression
-                # this is apparently required by cver - not sure if it
-                # is actually required by standard Verilog.
-                # It shouldn't hurt however.
-                if node.signed:
-                    self.write("$signed")
+            # no $signed(...) around a signed shift: it would make the
+            # expression self-determined, so (a - b) >>> 1 would be
+            # computed at the operands' width and overflow; the signed
+            # operands already make the shift arithmetic
             self.context = None
             if node.signed:
                 self.context = _context.SIGNED
@@ -1746,6 +1790,64 @@ class _ConvertVisitor(_NumericVisitorMixin, ast.NodeVisitor, _ConversionMixin):
             self.visit(node.right)
             self.write(")")
             self.context = None
+
+    @staticmethod
+    def _mayBeNegative(node):
+        obj = node.obj
+        if isinstance(obj, _Signal):
+            obj = obj._init
+        if isinstance(obj, bool):
+            return False
+        if isinstance(obj, intbv):
+            return obj.min is not None and obj.min < 0
+        if isinstance(obj, int):
+            if isinstance(node, ast.Constant):
+                return node.value < 0
+            if isinstance(node, ast.UnaryOp) and \
+                    isinstance(node.op, ast.USub) and \
+                    isinstance(node.operand, ast.Constant):
+                return node.operand.value > 0
+            return True
+        return False
+
+    def floorDivMod(self, node):
+        """ Python's // and % floor; Verilog's / and % truncate. When the
+        signs differ and the division is not exact, the quotient is one
+        less and the remainder takes the divisor's sign. """
+        def operand(n):
+            self.context = None
+            if node.signed:
+                self.context = _context.SIGNED
+            self.visit(n)
+            self.context = None
+
+        def expr(op):
+            self.write("(")
+            operand(node.left)
+            self.write(" %s " % op)
+            operand(node.right)
+            self.write(")")
+
+        self.write("(((")
+        expr("%")
+        self.write(" != 0) && ((")
+        operand(node.left)
+        self.write(" < 0) != (")
+        operand(node.right)
+        self.write(" < 0))) ? ")
+        if isinstance(node.op, ast.FloorDiv):
+            self.write("(")
+            expr("/")
+            self.write(" - 1) : ")
+            expr("/")
+        else:
+            self.write("(")
+            expr("%")
+            self.write(" + ")
+            operand(node.right)
+            self.write(") : ")
+            expr("%")
+        self.write(")")
 
     def checkOpWithNegIntbv(self, node, op):
         if op in ("+", "-", "*", "~", "&&", "||", "!"):
@@ -1769,9 +1871,12 @@ class _ConvertVisitor(_NumericVisitorMixin, ast.NodeVisitor, _ConversionMixin):
                 self.isNumeric(node.operand):
             self.numUnaryOp(node)
             return
+        wide = self.wideIntOpen(node)
         self.write("(%s" % opmap[type(node.op)])
         self.visit(node.operand)
         self.write(")")
+        if wide:
+            self.write(")")
 
     def visit_Attribute(self, node):
         if isinstance(node.ctx, ast.Store):
@@ -2922,7 +3027,9 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
     def visit_UnaryOp(self, node):
         self.visit(node.operand)
         node.signed = node.operand.signed
-        if isinstance(node.op, ast.USub) and not is_numeric(node.obj):
+        if isinstance(node.obj, _PyInt):
+            node.signed = True
+        elif isinstance(node.op, ast.USub) and not is_numeric(node.obj):
             node.obj = int(-1)
             if sys.version_info >= (3, 8, 0):
                 if isinstance(node.operand, ast.Constant):

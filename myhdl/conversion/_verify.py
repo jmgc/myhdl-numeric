@@ -56,6 +56,15 @@ def registerSimulator(name=None, hdl=None, analyze=None, elaborate=None,
     _simulators[name] = sim(name, hdl, analyze, elaborate, simulate,
                             skiplines, skipchars, ignore, languageVersion, firstline, lastline, cleaner)
 
+def _isAssertionLine(line):
+    """ Whether an HDL simulator output line reports a failed assert of the
+    design: the converted assert reports *** AssertionError *** (or
+    AssertionError: File ...). The converted code ends a VHDL simulation
+    with an assertion failure of its own, "End of Simulation", which is
+    not one. """
+    return 'AssertionError' in line
+
+
 def _ghdl_cleaner(log_data):
     return [line for line in log_data
             if '(assertion warning)' not in line]
@@ -239,13 +248,16 @@ class _VerificationClass:
             return 0
 
         f = tempfile.TemporaryFile(mode='w+t')
+        stdout = sys.stdout
         sys.stdout = f
-        if isinstance(inst, _Block):
-            inst.run_sim()
-        else:
-            sim = Simulation(inst)
-            sim.run()
-        sys.stdout = sys.__stdout__
+        try:
+            if isinstance(inst, _Block):
+                inst.run_sim()
+            else:
+                sim = Simulation(inst)
+                sim.run()
+        finally:
+            sys.stdout = stdout
         f.flush()
         f.seek(0)
 
@@ -299,9 +311,16 @@ class _VerificationClass:
                     glines = [line for line in glines if not line.startswith(p)]
             glines = [line.replace('\0', '') for line in glines]
             # limit diff window to the size of the MyHDL output
-            # this is a hack to remove an eventual simulator postamble
+            # this is a hack to remove an eventual simulator postamble;
+            # an assertion that fails in the HDL after the last line
+            # the MyHDL simulation printed still fails the verification
             if len(glines) > len(flines):
+                dropped = glines[len(flines):]
                 glines = glines[:len(flines)]
+                if any(_isAssertionLine(line) for line in dropped):
+                    print("HDL assertion failed after the last line the "
+                          "MyHDL simulation printed", file=sys.stderr)
+                    return 1
             glines = [line[skipchars:] for line in glines]
         flinesNorm = [line.lower() for line in flines]
         glinesNorm = [line.lower() for line in glines]
