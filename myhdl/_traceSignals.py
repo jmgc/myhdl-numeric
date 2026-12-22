@@ -99,7 +99,9 @@ class _TraceSignalsClass:
                 h = _HierExtr(name, dut)
             else:
                 h = _HierExtr(name, dut, *args, **kwargs)
-            vcdpath = os.path.join(directory, name + ".vcd")
+            # filename names the VCD file, by default the top-level name
+            filename = name if self.filename is None else str(self.filename)
+            vcdpath = os.path.join(directory, filename + ".vcd")
             if path.exists(vcdpath):
                 backup = vcdpath + '.' + str(path.getmtime(vcdpath))
                 shutil.copyfile(vcdpath, backup)

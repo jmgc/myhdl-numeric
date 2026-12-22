@@ -691,9 +691,18 @@ class _Block:
 
         self._config_sim['trace'] = trace
         if trace:
-            for k, v in kwargs.items():
-                setattr(traceSignals, k, v)
-            traceSignals(self)
+            # the options are for this trace only: a later trace of
+            # another block gets the defaults again
+            saved = {k: getattr(traceSignals, k) for k in kwargs
+                     if hasattr(traceSignals, k)}
+            try:
+                for k, v in kwargs.items():
+                    setattr(traceSignals, k, v)
+                traceSignals(self)
+            finally:
+                for k in kwargs:
+                    if k in saved:
+                        setattr(traceSignals, k, saved[k])
 
     def run_sim(self, duration=None, quiet=0):
         from ._Simulation import Simulation

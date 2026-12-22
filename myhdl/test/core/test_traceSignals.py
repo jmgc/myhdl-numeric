@@ -259,3 +259,30 @@ def test_trace_method_block_signals(vcd_dir, monkeypatch):
         text = f.read()
     u_o = text[text.index("$scope module u_o"):]
     assert " a $end" in u_o and " b $end" in u_o
+
+
+def test_trace_filename_names_the_vcd(vcd_dir, monkeypatch):
+    for attr in ("directory", "name", "filename"):
+        monkeypatch.setattr(traceSignals, attr, None)
+    t = blk_top()
+    t.config_sim(trace=True, filename="waves")
+    t.run_sim()
+    t.quit_sim()
+    assert os.path.exists("waves.vcd")
+    assert not os.path.exists("blk_top.vcd")
+
+
+def test_config_sim_options_apply_to_one_trace(vcd_dir, monkeypatch):
+    for attr in ("directory", "name", "filename"):
+        monkeypatch.setattr(traceSignals, attr, None)
+    first = blk_top()
+    first.config_sim(trace=True, name="first")
+    first.run_sim()
+    first.quit_sim()
+    assert os.path.exists("first.vcd")
+    assert traceSignals.name is None
+    second = blk_top()
+    second.config_sim(trace=True)
+    second.run_sim()
+    second.quit_sim()
+    assert os.path.exists("blk_top.vcd")
