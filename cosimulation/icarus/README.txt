@@ -19,8 +19,3 @@ PLI module, and the Verilog code should contain the appropriate calls
 to the '$to_myhdl' and 'from_myhdl' tasks.
 
 The 'myhdl.vpi' module was developed and verified with Icarus 0.7.
-
-Between snapshot 20030518 (used in MyHDL 0.3), and 20031009, the
-Icarus scheduler has been improved. This requires a small update of
-myhdl.c. The current version is supposed to work with recent snapshots
-- the older version is available in myhdl_20030518.c
