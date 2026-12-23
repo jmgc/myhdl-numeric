@@ -1157,6 +1157,15 @@ Conversion
        default ``unsigned``, ``signed`` and ``sfixed`` types (when ``False``,
        the default).
 
+       A port of type :class:`intbv`, :class:`bitarray`, :class:`uintba`,
+       :class:`sintba` or :class:`sfixba` is then named with the suffix
+       ``_num``: a port ``a`` is written as ``a_num: in
+       std_logic_vector(7 downto 0)``, and the architecture declares a
+       signal ``a`` of the numeric type, assigned with ``a <=
+       unsigned(a_num);``. An output is converted the other way. Instances
+       of the entity, and test benches written by hand, have to use the
+       ``_num`` names. Ports of type ``bool`` keep their names.
+
     .. attribute:: toVHDL.version
 
        The VHDL version of the output: ``2008`` (the default), or ``93``

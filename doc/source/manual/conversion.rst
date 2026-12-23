@@ -81,7 +81,9 @@ or :func:`toVerilog`. For VHDL, these include:
 
 ``std_logic_ports``
    Use ``std_logic_vector`` ports instead of ``unsigned``, ``signed`` and
-   ``sfixed`` ones.
+   ``sfixed`` ones. Each such port of the top-level entity gets the suffix
+   ``_num`` (``a`` becomes ``a_num``), and the entity keeps a signal with
+   the Python name and the numeric type, converted from or to the port.
 
 ``version``
    The VHDL version of the output: ``2008`` (the default) or ``93``
