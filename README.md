@@ -81,6 +81,10 @@ pytest --sim ghdl
 pytest --sim iverilog
 ```
 
+With [tox](https://tox.wiki), `tox` runs the core and numeric tests on
+Python 3.10 to 3.13, `tox -e ghdl` and `tox -e iverilog` the conversion
+tests, and `tox -e docs` builds the documentation and runs its doctests.
+
 To install co-simulation support, go to the directory
 `cosimulation/<platform>` for your target platform and follow the
 instructions in the `README.txt` file.

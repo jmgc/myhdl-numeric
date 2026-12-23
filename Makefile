@@ -5,10 +5,10 @@ localinstall:
 	python setup.py install --home=$(HOME)
 
 docs:
-	tox -e docs html
+	tox -e docs
 
 livedocs:
-	tox -e docs livehtml
+	tox -e livedocs
 
 release:
 	- rm MANIFEST 
