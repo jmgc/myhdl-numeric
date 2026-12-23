@@ -185,6 +185,14 @@ place.
   numeric value. Before, the value was cut to 32 bits (Verilog) or the
   simulation stopped on a bound check (VHDL).
 
+* A float assigned to an sfixba converts as Python rounds it. VHDL's
+  to_sfixed of a real rounds through 3 guard bits of the magnitude: -50.52
+  steps became the tie -50.5 and then -50, not -51, and truncation went
+  toward zero; the package's c_r2f rounds the real exactly first, then
+  calls to_sfixed, as my_resize does for resize. sfixba // float uses it
+  too. In Verilog, Icarus turned a real between -0.5 and 0 into -2**64 in
+  a register wider than 64 bits, so small negative floats truncated to 0.
+
 * Format specs follow VHDL. b, o and x give the bits, as to_bstring,
   to_ostring and to_hstring do: b of a uintba or a sintba was the value
   (format(sintba(-3, 8), 'b') was '-11', now '11111101'), and an sfixba

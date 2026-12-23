@@ -368,7 +368,13 @@ Notes:
 (6)
    The VHDL ``sfixed`` type is that of ``IEEE.fixed_pkg`` (VHDL-2008, which
    the convertor emits by default). For VHDL-93 tools, see
-   :ref:`conv-vhdl-version`.
+   :ref:`conv-vhdl-version`. A float assigned to an ``sfixba`` is rounded
+   as Python rounds it, exactly, by the support package's ``c_r2f``:
+   ``to_sfixed`` of a ``real`` rounds through three guard bits of the
+   magnitude, so that -50.52 steps gave -50 instead of -51, and truncated
+   negative values toward zero. Likewise, the package's ``my_resize``
+   corrects ``resize``, as the technical note *Correction of VHDL 2008
+   fixed-point library* (Carmona, Roma and Gomez, 2016) describes.
 
 (7)
    Verilog has no fixed-point type. An ``sfixba`` is a ``reg signed`` of its

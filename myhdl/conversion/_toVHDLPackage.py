@@ -30,6 +30,7 @@ library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use IEEE.math_real.ceil;
+use IEEE.math_real.floor;
 use IEEE.math_real.log2;
 """
     if version == "93":
@@ -175,6 +176,11 @@ package pck_myhdl_%(version)s is
     function swap(arg: sfixed) return sfixed;
 
     function c_l2f (arg: std_logic; high: integer; low: integer) return sfixed;
+
+    -- a real in an sfixed format, rounded as an sfixba rounds a float
+    function c_r2f (arg: real; high: integer; low: integer;
+                    overflow_style: fixed_overflow_style_type;
+                    round_style: fixed_round_style_type) return sfixed;
 
     function c_i2f (arg: integer;
                     high: integer;
@@ -786,12 +792,14 @@ package body pck_myhdl_%(version)s is
 
     function t_floordiv (a: sfixed; b: real) return sfixed is
     begin
-        return t_floordiv(a, to_sfixed(b, a'high, a'low));
+        return t_floordiv(a, c_r2f(b, a'high, a'low, fixed_saturate,
+                                   fixed_round));
     end function t_floordiv;
 
     function t_floordiv (a: real; b: sfixed) return sfixed is
     begin
-        return t_floordiv(to_sfixed(a, b'high, b'low), b);
+        return t_floordiv(c_r2f(a, b'high, b'low, fixed_saturate,
+                                fixed_round), b);
     end function t_floordiv;
 
     function swap(arg: sfixed) return sfixed is
@@ -812,6 +820,31 @@ package body pck_myhdl_%(version)s is
         result(0) := arg;
         return result;
     end function c_l2f;
+
+    -- to_sfixed of a real rounds through the guard bits of the
+    -- magnitude: the bits below are dropped, so -50.52 steps become the
+    -- tie -50.5 and round to even (-50, not -51), and truncation goes
+    -- toward zero. As the technical note "Correction of VHDL 2008
+    -- fixed-point library" does for resize (my_resize), the real is
+    -- first rounded here, exactly: a multiple of 2**low, which to_sfixed
+    -- then keeps, saturating or wrapping it as asked.
+    function c_r2f (arg: real; high: integer; low: integer;
+                    overflow_style: fixed_overflow_style_type;
+                    round_style: fixed_round_style_type) return sfixed is
+        variable scaled, n: real;
+    begin
+        scaled := arg * 2.0 ** (-low);
+        n := floor(scaled);
+        if round_style = fixed_round then
+            -- to the nearest, ties to even
+            if scaled - n > 0.5 or
+                (scaled - n = 0.5 and floor(n / 2.0) * 2.0 /= n) then
+                n := n + 1.0;
+            end if;
+        end if;
+        return to_sfixed(n * 2.0 ** low, high, low, overflow_style,
+                         round_style);
+    end function c_r2f;
 
     function c_i2f (arg: integer;
                     high: integer;

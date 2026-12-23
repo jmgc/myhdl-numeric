@@ -579,7 +579,10 @@ def _sfixba_from_float(self, value, high, low):
                                   (scaled.v, repr(bound), repr(bound),
                                    scaled.v, repr(-bound), repr(-bound),
                                    scaled.v)))
-    rounded = SymInt(_body.reg(clipped.v))  # to the nearest integer
+    # to the nearest integer; Icarus gives -2**64 for a real between -0.5
+    # and 0 assigned to a register wider than 64 bits, so those are 0.0
+    rounded = SymInt(_body.reg("((%s > -0.5) && (%s < 0.5)) ? 0.0 : %s" %
+                               (clipped.v, clipped.v, clipped.v)))
     floor = SymInt(_body.reg("(%s > %s) ? %s - %s : %s" %
                              (rounded.v, clipped.v, rounded.v, _lit(1),
                               rounded.v)))

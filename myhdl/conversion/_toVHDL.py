@@ -3035,8 +3035,10 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 pre, suf = "c_str2f(", ", %s, %s)" % \
                                        (vhdl(vhd.size[0]), vhdl(vhd.size[1]))
             elif isinstance(ori, vhd_real):
-                pre, suf = "to_sfixed(", ", %s, %s)" % (vhdl(vhd.size[0]),
-                                                        vhdl(vhd.size[1]))
+                # rounded as Python rounds a float (to_sfixed is not)
+                pre, suf = "c_r2f(", ", %s, %s, %s, %s)" % \
+                    (vhdl(vhd.size[0]), vhdl(vhd.size[1]), vhd.overflow,
+                     vhd.rounding)
             else:
                 if vhd.trunc or ori.trunc:
                     pre, suf = "t_i2f(", ", %s, %s)" % (vhdl(vhd.size[0]),

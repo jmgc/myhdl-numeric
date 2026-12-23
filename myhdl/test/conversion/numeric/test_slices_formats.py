@@ -85,7 +85,5 @@ def sfixba_formats():
     return stimulus
 
 
-@bug("to_sfixed of a real rounds through 3 guard bits: -50.52 gives -50, "
-     "not -51", "VHDL")
 def test_sfixba_formats():
     assert conversion.verify(sfixba_formats()) == 0
