@@ -760,24 +760,24 @@ class bitarray:
             (self.__str__(), self._high, self._low)
 
     def __format__(self, format_spec):
-        if format_spec in ('', 's'):
+        # b, o and x give the bits, as VHDL's to_bstring, to_ostring and
+        # to_hstring do: padded to whole digits with the sign bit of a
+        # sintba, with zeros otherwise (the stored value of a sintba is
+        # negative, so masking it extends the sign)
+        if format_spec in ('', 's', 'b'):
             return self.__str__()
         elif format_spec == 'd':
+            if type(self) is bitarray:
+                raise ValueError("Unknown format code 'd' for raw bits "
+                                 "(bitarray): they have no numeric value; "
+                                 "use uintba(...) or sintba(...) of them")
             return str(self.__index__())
-        elif format_spec == 'o':
-            digits = self.high // 3
-            if self.high % 3:
-                digits += 1
-            mask = (1 << (digits * 3)) - 1
-            result = f"{self._val & mask:0{digits}o}"
-            return result
-        elif format_spec == 'x':
-            digits = self.high // 4
-            if self.high % 4:
-                digits += 1
-            mask = (1 << (digits * 4)) - 1
-            result = f"{self._val & mask:0{digits}x}"
-            return result
+        elif format_spec in ('o', 'x'):
+            n = 3 if format_spec == 'o' else 4
+            width = self._high - self._low
+            digits = -(-width // n)
+            mask = (1 << (digits * n)) - 1
+            return f"{self._val & mask:0{digits}{format_spec}}"
         else:
             return format(self.__index__(), format_spec)
 

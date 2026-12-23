@@ -57,10 +57,9 @@ from ..conversion._analyze import (_analyzeSigs, _analyzeGens, _analyzeTopFunc,
 from ..conversion._verilogNumeric import (NumericFunctions, Dynamic,
                                           DynamicBranch, is_numeric,
                                           proto_of, raw_literal, raw_value,
-                                          magnitude, format_layouts,
-                                          SymBool, ite)
+                                          SymBool, ite, bool_and, bool_or)
 from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
-from ..numeric._sfixba import sfixba, fixmath
+from ..numeric._sfixba import sfixba, fixmath, _F_SPEC
 from ..numeric._uintba import uintba
 from ..numeric._sintba import sintba
 from ..numeric._conversion import numeric_functions_dict, raw_bits_methods, \
@@ -892,6 +891,37 @@ def _num_masked(value, width):
     return result
 
 
+def _num_fixed_part(x, n, whole):
+    """The integer (whole) or fraction bits of an sfixba, as format(x,
+    'b', 'o' or 'x') prints them: radix 2**n digits, the integer part
+    sign extended and the fraction zero filled to whole digits."""
+    high = max(x.high, n)
+    low = min(x.low, -n)
+    int_bits = -(-high // n) * n
+    frac_bits = -(-(-low) // n) * n
+    raw = x._val << (x.low + frac_bits)
+    if whole:
+        return raw_value(uintba(0, int_bits), raw >> frac_bits)
+    return raw_value(uintba(0, frac_bits), raw)
+
+
+def _num_fixed_decimal(x, places, precision):
+    """The magnitude of an sfixba times 10**precision, rounded half to
+    even (precision <= places, the fraction bits of x)."""
+    if x.low < 0:
+        scaled = abs(x._val) * 5 ** places
+    else:
+        scaled = abs(x._val) << x.low
+    if precision == places:
+        return scaled
+    unit = 10 ** (places - precision)
+    digits = scaled // unit
+    rest = scaled % unit
+    up = bool_or(rest * 2 > unit,
+                 bool_and(rest * 2 == unit, (digits & 1) == 1))
+    return digits + ite(up, 1, 0)
+
+
 def _num_same_format(a, b):
     return type(a) is type(b) and a.high == b.high and a.low == b.low
 
@@ -1504,10 +1534,15 @@ class _NumericVisitorMixin:
 
     def numPrintNumeric(self, node, spec):
         op = self.numOperand(node)
+        fmt = op.proto if isinstance(op, Dynamic) else op
+        fmt = proto_of(fmt)
         if not isinstance(op, Dynamic):
-            self.write('$write("%s");' % _verilog_string(format(op, spec)))
+            try:
+                text = format(op, spec)
+            except ValueError as e:
+                self.raiseError(node, _error.UnsupportedType, str(e))
+            self.write('$write("%s");' % _verilog_string(text))
             return
-        fmt = proto_of(op.proto)
         if spec in ('', 's'):
             high, low = fmt.high, fmt.low
             if isinstance(fmt, sfixba) and (high, low) != (1, 0) and \
@@ -1522,107 +1557,123 @@ class _NumericVisitorMixin:
             prefix = '.' if isinstance(fmt, sfixba) and high == 0 else ''
             self.write('$write("%s%%b", %s);' % (prefix, op.expr))
             return
+        radix = {'b': (1, 'b'), 'o': (3, 'o'), 'x': (4, 'h')}
         if isinstance(fmt, sfixba):
-            self.numPrintLayout(node, op, fmt, spec)
-            return
-        if spec == 'd':
+            if spec in radix:
+                n, code = radix[spec]
+                parts = [self.numCall(node, name, func, [op], (n,))[0]
+                         for name, func in
+                         (('fwhole', lambda x: _num_fixed_part(x, n, True)),
+                          ('ffrac', lambda x: _num_fixed_part(x, n, False)))]
+                self.write('$write("%%%s.%%%s", %s, %s);' %
+                           (code, code, parts[0], parts[1]))
+                return
+            match = _F_SPEC.match(spec)
+            if match is not None:
+                width, precision = match.groups()
+                self.numPrintDecimal(node, op, fmt, int(width or 0),
+                                     None if precision is None
+                                     else int(precision))
+                return
+        elif spec == 'd':
+            if type(fmt) is bitarray:
+                self.raiseError(node, _error.UnsupportedType,
+                                "format d of raw bits (bitarray): they "
+                                "have no numeric value")
             self.write('$write("%%0d", %s);' % op.expr)
             return
-        if spec in ('o', 'x'):
-            n = 3 if spec == 'o' else 4
-            digits = -(-fmt.high // n)
-            code, _ = self.numCall(node, 'digits',
-                                   lambda x: _num_masked(x, digits * n),
-                                   [op], (digits * n,))
-            self.write('$write("%%%s", %s);' % ('o' if n == 3 else 'h',
-                                                code))
+        elif spec in radix:
+            n, code = radix[spec]
+            digits = -(-(fmt.high - fmt.low) // n)
+            value, _ = self.numCall(node, 'digits',
+                                    lambda x: _num_masked(x, digits * n),
+                                    [op], (digits * n,))
+            self.write('$write("%%%s", %s);' % (code, value))
             return
         self.raiseError(node, _error.UnsupportedType,
                         "format %s of %s" % (spec, type(fmt).__name__))
 
-    def numPrintLayout(self, node, op, fmt, spec):
-        """$write statements for format(x, spec), with the layout of the
-        text that the library gives for each sign and number of digits."""
-        try:
-            bits, shift, layouts = format_layouts(fmt, spec)
-        except DynamicBranch as e:
-            self.raiseError(node, _error.UnsupportedType,
-                            "format %s of %s: %s" %
-                            (spec, type(fmt).__name__, e))
-        radix = {1: 'b', 3: 'o', 4: 'h'}
+    def numPrintDecimal(self, node, op, fmt, width, precision):
+        """$write statements for format(x, '[width][.precision]f') of an
+        sfixba x: the exact decimal value, rounded half to even."""
+        places = max(-fmt.low, 0)
+        if precision is None:
+            precision = places
+        # the digits computed: the rest of the precision is zeros
+        digits = min(precision, places)
+        extra = precision - digits
+        tail = precision + 1 if precision else 0
 
-        def write_parts(parts):
-            for k, part in enumerate(parts):
-                if k:
-                    self.writeline()
-                if isinstance(part, str):
-                    self.write('$write("%s");' % _verilog_string(part))
-                    continue
-                high, low = part
-                nbits = (high - low + 1) * bits
-                proto = uintba(0, nbits)
-                start = low * bits
-                code, _ = self.numCall(
-                    node, 'fdigits',
-                    lambda x: raw_value(proto, magnitude(x, shift) >> start),
-                    [op], (shift, start, nbits))
-                self.write('$write("%%%s", %s);' % (radix[bits], code))
+        def call(name, func, params=(), bits=None):
+            """The code of func(the digits); an unsigned value of bits
+            bits, as a Verilog function returns an integer in 32."""
+            if bits is None:
+                def body(x):
+                    return func(_num_fixed_decimal(x, places, digits))
+            else:
+                def body(x):
+                    return raw_value(uintba(0, max(bits, 1)),
+                                     func(_num_fixed_decimal(x, places,
+                                                             digits)))
+            code, _ = self.numCall(node, name, body, [op],
+                                   (places, digits, bits) + params)
+            return code
 
-        def write_block(parts):
-            self.write("begin")
+        def write_sign():
+            neg, _ = self.numCall(node, 'isneg', lambda x: x._val < 0, [op])
+            self.write('if (%s)' % neg)
             self.indent()
             self.writeline()
-            write_parts(parts)
+            self.write('$write("-");')
             self.dedent()
             self.writeline()
-            self.write("end")
 
-        def write_chain(neg):
-            groups = []
-            for n in sorted(n for (g, n) in layouts if g == neg):
-                parts = layouts[neg, n]
-                if groups and groups[-1][1] == parts:
-                    groups[-1] = (n, parts)
-                else:
-                    groups.append((n, parts))
-            if len(groups) == 1:
-                write_parts(groups[0][1])
-                return
-            for k, (n, parts) in enumerate(groups):
-                if k:
+        # the width: spaces before the sign, as many as the number of
+        # integer digits and the sign leave
+        largest = (1 << (fmt.high - fmt.low - 1)) * \
+            (5 ** places if fmt.low < 0 else 1 << fmt.low)
+        largest = largest // 10 ** (places - digits) + 1
+        most = len(str(largest)) - digits
+        if width > 1 + tail:
+            neg, _ = self.numCall(node, 'isneg', lambda x: x._val < 0, [op])
+            for sign in (1, 0):
+                self.write('if (%s) begin' % neg if sign else 'else begin')
+                self.indent()
+                first = True
+                for k in range(1, max(most, 1) + 1):
+                    pad = width - (sign + k + tail)
+                    if pad <= 0:
+                        break
+                    limit = 10 ** (k + digits)
+                    test = call('flt', lambda q, limit=limit: q < limit,
+                                (limit,))
                     self.writeline()
-                    self.write("else ")
-                if k < len(groups) - 1:
-                    limit = 1 << (bits * n)
-                    code, _ = self.numCall(
-                        node, 'fdigits_lt',
-                        lambda x: magnitude(x, shift) < limit,
-                        [op], (shift, limit))
-                    self.write("if (%s) " % code)
-                write_block(parts)
-
-        def chain(neg):
-            return [layouts[key] for key in sorted(layouts) if key[0] == neg]
-
-        if chain(False) == chain(True):
-            write_chain(False)
-            return
-        code, _ = self.numCall(node, 'isneg', lambda x: x._val < 0, [op])
-        self.write("if (%s) begin" % code)
-        self.indent()
-        self.writeline()
-        write_chain(True)
-        self.dedent()
-        self.writeline()
-        self.write("end")
-        self.writeline()
-        self.write("else begin")
-        self.indent()
-        self.writeline()
-        write_chain(False)
-        self.dedent()
-        self.writeline()
-        self.write("end")
+                    self.write('%sif (%s)' % ('' if first else 'else ', test))
+                    self.write(' $write("%s");' % (' ' * pad))
+                    first = False
+                if sign:
+                    self.writeline()
+                    self.write('$write("-");')
+                self.dedent()
+                self.writeline()
+                self.write('end')
+                self.writeline()
+        else:
+            write_sign()
+        self.write('$write("%%0d", %s);' %
+                   call('fint', lambda q: q // 10 ** digits,
+                        bits=(largest // 10 ** digits).bit_length()))
+        if precision:
+            self.writeline()
+            self.write('$write(".");')
+        if digits:
+            self.writeline()
+            self.write('$write("%%0%dd", %s);' %
+                       (digits, call('ffrac', lambda q: q % 10 ** digits,
+                                     bits=(10 ** digits).bit_length())))
+        if extra:
+            self.writeline()
+            self.write('$write("%s");' % ('0' * extra))
 
     def numPrintJoinedStr(self, node):
         """$write statements for an f-string."""

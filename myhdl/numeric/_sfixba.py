@@ -28,8 +28,12 @@ from .._intbv import intbv
 
 from math import frexp, modf, ldexp, isinf, copysign
 from copy import copy
+import re
 import warnings
 from fractions import Fraction
+
+# [width][.precision]f, the decimal format of an sfixba
+_F_SPEC = re.compile(r'(\d*)(?:\.(\d+))?f\Z')
 
 
 class fixmath:
@@ -1225,17 +1229,64 @@ class sfixba(bitarray):
     def hex(self):
         return "{0}0x{1}".format(*self._hex())
 
+    def _digits(self, n):
+        """The bits in radix 2**n digits around the point, as VHDL's
+        to_bstring (n=1), to_ostring (n=3) and to_hstring (n=4) of an
+        sfixed give them: the integer part padded on the left with the
+        sign bit, the fraction on the right with zeros, to whole digits.
+        A value with no integer bits gets n of them (one for b), and a
+        value with no fraction bits n zero fraction bits (one for b)."""
+        high = max(self._high, n)
+        low = min(self._low, -n)
+        int_bits = -(-high // n) * n
+        frac_bits = -(-(-low) // n) * n
+        total = int_bits + frac_bits
+        raw = (self._val << (self._low + frac_bits)) & ((1 << total) - 1)
+        code = {1: 'b', 3: 'o', 4: 'x'}[n]
+        return "{0:0{1}{4}}.{2:0{3}{4}}".format(
+            raw >> frac_bits, int_bits // n,
+            raw & ((1 << frac_bits) - 1), frac_bits // n, code)
+
+    def _fstring(self, width, precision):
+        """The exact decimal value: one decimal place per fraction bit,
+        or precision places, rounded half to even."""
+        places = max(-self._low, 0)
+        if precision is None:
+            precision = places
+        # the magnitude times 10**places, an integer
+        if self._low < 0:
+            scaled = abs(self._val) * 5 ** places
+        else:
+            scaled = abs(self._val) << self._low
+        if precision >= places:
+            digits = scaled * 10 ** (precision - places)
+        else:
+            unit = 10 ** (places - precision)
+            digits, rest = divmod(scaled, unit)
+            if rest * 2 > unit or (rest * 2 == unit and digits & 1):
+                digits += 1
+        text = str(digits)
+        if precision:
+            text = text.rjust(precision + 1, '0')
+            text = text[:-precision] + '.' + text[-precision:]
+        if self._val < 0:
+            # as for a float: -0.0 keeps its sign
+            text = '-' + text
+        return text.rjust(width)
+
     def __format__(self, format_spec):
         if format_spec in ('', 's'):
             return self.__str__()
-        elif format_spec == 'b':
-            return "{}{}".format(*self._bin())
-        elif format_spec == 'o':
-            return "{}{}".format(*self._oct())
-        elif format_spec == 'x':
-            return "{}{}".format(*self._hex())
-        else:
-            raise NotImplementedError
+        elif format_spec in ('b', 'o', 'x'):
+            return self._digits({'b': 1, 'o': 3, 'x': 4}[format_spec])
+        match = _F_SPEC.match(format_spec)
+        if match is None:
+            raise ValueError(
+                "Unknown format code %r for object of type 'sfixba': use "
+                "b, o, x or [width][.precision]f" % format_spec)
+        width, precision = match.groups()
+        return self._fstring(int(width or 0),
+                             None if precision is None else int(precision))
 
     __index__ = bitarray._not_implemented_unary
 

@@ -77,6 +77,7 @@ from ..conversion._misc import _error, _kind, _context, \
     _ConversionMixin, _Label, _genUniqueSuffix, _isConstant, _isStr, _isNum
 from ..conversion._toVHDLPackage import _package
 from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
+from ..numeric._sfixba import _F_SPEC
 from ..numeric._conversion import numeric_types, numeric_functions_dict, \
     numeric_attributes_dict, raw_bits_methods, \
     to_signed_methods, to_unsigned_methods
@@ -3811,37 +3812,44 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 else:
                     pre, suf = "string'(", ")"
             elif isinstance(node.format_spec, ast.JoinedStr):
-                format_spec = node.format_spec.values[0].value
-                if format_spec == 'b':
-                    if type(node.vhdOri) is vhd_vector or isinstance(node.vhdOri,
-                                                                     (vhd_string, vhd_int, vhd_boolean, vhd_std_logic)):
+                parts = node.format_spec.values
+                if len(parts) != 1 or not _isStr(parts[0]):
+                    self.raiseError(node, _error.UnsupportedType,
+                                    "computed format specification")
+                format_spec = parts[0].value
+                ori = node.vhdOri
+                fspec = _F_SPEC.match(format_spec)
+                if format_spec in ('b', 'o', 'x'):
+                    # the bits, as Python gives them
+                    if isinstance(ori, (vhd_string, vhd_int, vhd_boolean,
+                                        vhd_std_logic)):
                         self.raiseError(node, _error.UnsupportedType,
-                                        f"Integer formatting not supported for type {type(node.vhdOri)}")
-                    else:
-                        pre, suf = "to_bstring(", ")"
+                                        f"Integer formatting not supported "
+                                        f"for type {type(ori)}")
+                    pre = {'b': "to_bstring(", 'o': "to_ostring(",
+                           'x': "to_hstring("}[format_spec]
+                    suf = ")"
                 elif format_spec == 'd':
-                    if type(node.vhdOri) is vhd_vector or isinstance(node.vhdOri, (vhd_string, vhd_boolean)):
+                    # raw bits and an sfixba have no integer value
+                    if type(ori) is vhd_vector or \
+                            isinstance(ori, (vhd_string, vhd_boolean,
+                                             vhd_sfixed)):
                         self.raiseError(node, _error.UnsupportedType,
-                                        f"Integer formatting not supported for type {type(node.vhdOri)}")
-                    elif isinstance(node.vhdOri, vhd_int):
+                                        f"Integer formatting not supported "
+                                        f"for type {type(ori)}")
+                    elif isinstance(ori, vhd_int):
                         pre, suf = "integer'image(", ")"
                     else:
                         pre, suf = "integer'image(to_integer(", "))"
-                elif format_spec == 'o':
-                    if isinstance(node.vhdOri, (vhd_string, vhd_int, vhd_boolean, vhd_std_logic)):
-                        self.raiseError(node, _error.UnsupportedType,
-                                        f"Integer formatting not supported for type {type(node.vhdOri)}")
-                    else:
-                        pre, suf = "to_ostring(", ")"
-                elif format_spec == 'x':
-                    if isinstance(node.vhdOri, (vhd_string, vhd_int, vhd_boolean, vhd_std_logic)):
-                        self.raiseError(node, _error.UnsupportedType,
-                                        f"Integer formatting not supported for type {type(node.vhdOri)}")
-                    else:
-                        pre, suf = "to_hstring(", ")"
+                elif fspec is not None and isinstance(ori, vhd_sfixed):
+                    width, precision = fspec.groups()
+                    pre = "t_fstring("
+                    suf = ", %d, %d)" % (
+                        -1 if precision is None else int(precision),
+                        int(width or 0))
                 else:
                     self.raiseError(node, _error.UnsupportedType,
-                                    f"Format {node.format_spec.values[0].value} not supported")
+                                    f"Format {format_spec} not supported")
             else:
                 self.raiseError(node, _error.UnsupportedType,
                                 f"Conversion {node.conversion} not supported")

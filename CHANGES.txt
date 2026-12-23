@@ -185,6 +185,16 @@ place.
   numeric value. Before, the value was cut to 32 bits (Verilog) or the
   simulation stopped on a bound check (VHDL).
 
+* Format specs follow VHDL. b, o and x give the bits, as to_bstring,
+  to_ostring and to_hstring do: b of a uintba or a sintba was the value
+  (format(sintba(-3, 8), 'b') was '-11', now '11111101'), and an sfixba
+  printed sign and magnitude (format(sfixba(-1.25, 4, -4), 'x') was '-1.4',
+  now 'e.c'). An sfixba gets f, the exact decimal value with one place per
+  fraction bit, and [width][.precision]f, rounded half to even, in VHDL
+  and Verilog at any width; d and other specs raise ValueError, as for a
+  float. d of raw bits (bitarray) raises ValueError. b of uintba and
+  sintba now converts to Verilog, and b of raw bits to VHDL.
+
 * The converters read constants as ast.Constant only. Python 3.14 removed
   ast.Str, ast.Num and ast.NameConstant and their .s and .n attributes,
   so conversion stopped there with AttributeError, and Python 3.12 and

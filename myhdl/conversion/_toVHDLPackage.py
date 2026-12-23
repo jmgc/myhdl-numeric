@@ -150,6 +150,12 @@ package pck_myhdl_%(version)s is
 """
     if fixed:
         result += """
+    -- the decimal value of an sfixed, as Python's format(x, 'f') of an
+    -- sfixba: exact with all the fraction places (precision < 0), or
+    -- rounded half to even to precision places; right aligned in width
+    function t_fstring (arg: sfixed; precision: integer; width: natural)
+        return string;
+
     function bool (arg: sfixed) return boolean;
 
     function floor (arg: sfixed) return sfixed;
@@ -618,6 +624,82 @@ package body pck_myhdl_%(version)s is
 
     if fixed:
         result += """
+
+    function t_rjust (s: string; width: natural) return string is
+        constant pad: string(1 to width) := (others => ' ');
+    begin
+        if s'length >= width then
+            return s;
+        end if;
+        return pad(1 to width - s'length) & s;
+    end function t_rjust;
+
+    -- digits: the decimal digits of a value times 10**(places - extra);
+    -- the value with places decimal places
+    function t_fpoint (digits: string; places, extra: natural)
+        return string is
+        constant zeros: string(1 to maximum(places + 1, extra)) :=
+            (others => '0');
+        constant full: string := digits & zeros(1 to extra);
+        constant padded: string :=
+            zeros(1 to maximum(places + 1 - full'length, 0)) & full;
+    begin
+        if places = 0 then
+            return padded;
+        end if;
+        return padded(padded'left to padded'right - places) & "." &
+            padded(padded'right - places + 1 to padded'right);
+    end function t_fpoint;
+
+    function t_fstring (arg: sfixed; precision: integer; width: natural)
+        return string is
+        -- the exact value has one decimal place per fraction bit
+        constant places: natural := maximum(-arg'low, 0);
+        constant lshift: natural := maximum(arg'low, 0);
+        -- the magnitude times 10**places (5 < 2**3 a place)
+        constant size: natural := arg'length + 3 * places + lshift + 2;
+        variable raw: signed(arg'length downto 0);
+        variable mag, unit, rest: unsigned(size - 1 downto 0);
+        variable p, extra: natural;
+    begin
+        if is_x(to_slv(arg)) then
+            -- as t_dstring gives for a metavalue
+            return t_rjust("0", width);
+        end if;
+        raw := resize(signed(to_slv(arg)), arg'length + 1);
+        if raw(raw'left) = '1' then
+            raw := -raw;
+        end if;
+        mag := resize(unsigned(raw), size);
+        for i in 1 to places loop
+            mag := resize(mag * 5, size);
+        end loop;
+        mag := shift_left(mag, lshift);
+        p := places;
+        extra := 0;
+        if precision >= 0 and precision < places then
+            unit := to_unsigned(1, size);
+            for i in 1 to places - precision loop
+                unit := resize(unit * 10, size);
+            end loop;
+            rest := mag rem unit;
+            mag := mag / unit;
+            if shift_left(rest, 1) > unit or
+                (shift_left(rest, 1) = unit and mag(0) = '1') then
+                mag := mag + 1;
+            end if;
+            p := precision;
+        elsif precision > places then
+            p := precision;
+            extra := precision - places;
+        end if;
+        if arg(arg'left) = '1' then
+            return t_rjust("-" &
+                t_fpoint(t_dstring(signed('0' & mag)), p, extra), width);
+        end if;
+        return t_rjust(t_fpoint(t_dstring(signed('0' & mag)), p, extra),
+                       width);
+    end function t_fstring;
 
     function my_resize (
         arg                     : UNRESOLVED_sfixed;          -- input

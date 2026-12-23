@@ -557,13 +557,23 @@ Fraction bits have negative indices. A slice gives the bits as an
     >>> a[2:-2]
     sfixba(+0x5., high=4, low=0)
 
-:func:`str` gives the bits with a binary point; the format specs ``'b'``,
-``'o'`` and ``'x'`` give the signed value in binary, octal and hexadecimal:
+:func:`str` and the format spec ``'b'`` give the bits with a binary point.
+``'o'`` and ``'x'`` give them in octal and hexadecimal, as VHDL's
+``to_ostring`` and ``to_hstring`` do: the integer part extended with the
+sign bit and the fraction with zeros, to whole digits:
 
-    >>> str(a)
-    '0001.0100'
-    >>> format(a, 'x'), format(-a, 'b')
-    ('+1.4', '-0001.0100')
+    >>> n = sfixba(-1.25, 4, -4)
+    >>> str(a), format(n, 'b')
+    ('0001.0100', '1110.1100')
+    >>> format(a, 'x'), format(n, 'x'), format(n, 'o')
+    ('1.4', 'e.c', '76.60')
+
+``'f'`` gives the exact decimal value, with one decimal place per fraction
+bit. A precision rounds it, half to even, and a width right-aligns it, as
+for a float; ``'d'`` is refused, as for a float:
+
+    >>> format(n, 'f'), format(n, '.1f'), format(n, '8.2f')
+    ('-1.2500', '-1.2', '   -1.25')
 
 A fixed-point design
 --------------------

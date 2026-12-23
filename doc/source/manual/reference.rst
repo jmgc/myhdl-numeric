@@ -650,7 +650,12 @@ introduction.
    of the dividend's sign.
    :func:`float` gives the value, and :func:`int` the value rounded to an
    integer. Format specs ``'b'``, ``'o'`` and ``'x'`` print the bits with a
-   binary point, e.g. ``format(sfixba(1.25, 4, -4), 'x') == '+1.4'``.
+   binary point, as VHDL's ``to_bstring``, ``to_ostring`` and
+   ``to_hstring`` do: ``format(sfixba(-1.25, 4, -4), 'x') == 'e.c'``.
+   ``'f'`` prints the exact decimal value, one place per fraction bit
+   (``'-1.2500'``); ``'[width][.precision]f'`` rounds half to even and
+   right-aligns, as for a float. Other format specs raise
+   :exc:`ValueError`.
 
    .. method:: resize(high, low)
                resize(fmt)

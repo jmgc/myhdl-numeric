@@ -445,9 +445,20 @@ converter, possibly qualified with restrictions or usage notes.
   Justification and width specification are thus not supported.
 
   An argument can also be an f-string, as in ``print(f"x={x:x}")``, or
-  ``format(x, spec)``. The format specifications without a width are
-  supported: none, ``d``, ``x`` and ``o``, and ``b``, which converts
-  to VHDL but not to Verilog for ``uintba`` and ``sintba``.
+  ``format(x, spec)``. These format specifications convert:
+
+  * none, and ``d`` for an ``int``, a ``uintba`` or a ``sintba``;
+  * ``b``, ``o`` and ``x`` for a ``uintba``, a ``sintba``, a ``bitarray``
+    or an ``sfixba``: the bits, as VHDL's ``to_bstring``, ``to_ostring``
+    and ``to_hstring`` give them, padded to whole digits with the sign
+    bit of a signed value and with zeros otherwise (VHDL prints hex
+    digits in upper case);
+  * ``f``, ``.Nf``, ``Wf`` and ``W.Nf`` for an ``sfixba``: the exact
+    decimal value, or rounded half to even to N places, right-aligned in
+    W characters, at any width.
+
+  ``d`` of a ``bitarray`` (raw bits) or of an ``sfixba`` raises in Python
+  and does not convert.
 
   Printing without a newline, ``print(arg1, end='')``, is not supported.
 
