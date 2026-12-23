@@ -2,10 +2,10 @@ import sys
 
 sys.path.append("../../test")
 
-import test_bin2gray, test_inc, test_dff, test_fixadd
+import test_bin2gray, test_inc, test_dff, test_fixadd, test_wide
 
 # modules = (test_dff,  )
-modules = (test_bin2gray, test_inc, test_dff, test_fixadd)
+modules = (test_bin2gray, test_inc, test_dff, test_fixadd, test_wide)
 
 import unittest
 

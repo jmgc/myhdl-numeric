@@ -185,6 +185,15 @@ place.
   numeric value. Before, the value was cut to 32 bits (Verilog) or the
   simulation stopped on a bound check (VHDL).
 
+* Co-simulation messages have no size limit. The VPI modules built each
+  message in a 4096-byte buffer without checking its length, so a wide
+  signal (above about 16000 bits, sent in hex) or many long names
+  overflowed it, and a long message could arrive in several reads, which
+  neither side expected. Each message now ends with a newline and both
+  sides read until it; the C buffers grow as needed, and $to_myhdl takes
+  any number of signals. The VPI modules must be rebuilt: an older module
+  and this MyHDL wait for each other forever.
+
 * VCD traces of an sfixba hold its bits. The value was dumped as its
   integer part, so sfixba(0.5, 4, -4) showed as 00000000 instead of
   0000.1000 and -1.25 as 11111111 instead of 1110.1100.

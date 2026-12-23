@@ -25,6 +25,7 @@ import os
 import random
 import shlex
 import sys
+import time
 
 if __name__ == '__main__':
     # Run as the fake simulator: import the myhdl this file belongs to,
@@ -81,11 +82,11 @@ class TestCosimulation:
     def cosimNotUnique():
         wt = int(os.environ['MYHDL_TO_PIPE'])
         rf = int(os.environ['MYHDL_FROM_PIPE'])
-        os.write(wt, b"TO 00 a 1")
+        os.write(wt, b"TO 00 a 1\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"FROM 00 d 1")
+        os.write(wt, b"FROM 00 d 1\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"START")
+        os.write(wt, b"START\n")
         os.read(rf, MAXLINE)
 
     def testFromSignals(self):
@@ -100,11 +101,35 @@ class TestCosimulation:
         buf = "FROM 00 "
         for s, w in zip(fromSignames, fromSizes):
             buf += "%s %s " % (s, w)
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"TO 0000 a 1")
+        os.write(wt, b"TO 0000 a 1\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"START")
+        os.write(wt, b"START\n")
+        os.read(rf, MAXLINE)
+
+    def testLongSplitMessage(self):
+        # a message longer than one read, which the pipe delivers in parts
+        cosim = Cosimulation(exe + "cosimLongSplitMessage", **allSigs)
+        assert cosim._fromSignames == fromSignames
+        assert cosim._fromSizes == fromSizes
+
+    @staticmethod
+    def cosimLongSplitMessage():
+        wt = int(os.environ['MYHDL_TO_PIPE'])
+        rf = int(os.environ['MYHDL_FROM_PIPE'])
+        buf = "FROM 00 " + " " * (2 * MAXLINE)
+        for s, w in zip(fromSignames, fromSizes):
+            buf += "%s %s " % (s, w)
+        data = buf.encode() + b"\n"
+        half = len(data) // 2
+        os.write(wt, data[:half])
+        time.sleep(0.2)
+        os.write(wt, data[half:])
+        os.read(rf, MAXLINE)
+        os.write(wt, b"TO 0000 a 1\n")
+        os.read(rf, MAXLINE)
+        os.write(wt, b"START\n")
         os.read(rf, MAXLINE)
 
     def testToSignals(self):
@@ -121,11 +146,11 @@ class TestCosimulation:
         buf = "TO 00 "
         for s, w in zip(toSignames, toSizes):
             buf += "%s %s " % (s, w)
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"FROM 0000")
+        os.write(wt, b"FROM 0000\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"START")
+        os.write(wt, b"START\n")
         os.read(rf, MAXLINE)
 
     def testFromToSignals(self):
@@ -142,14 +167,14 @@ class TestCosimulation:
         buf = "FROM 00 "
         for s, w in zip(fromSignames, fromSizes):
             buf += "%s %s " % (s, w)
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
         os.read(rf, MAXLINE)
         buf = "TO 00 "
         for s, w in zip(toSignames, toSizes):
             buf += "%s %s " % (s, w)
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"START")
+        os.write(wt, b"START\n")
         os.read(rf, MAXLINE)
 
     def testTimeZero(self):
@@ -163,7 +188,7 @@ class TestCosimulation:
         buf = "TO 01 "
         for s, w in zip(fromSignames, fromSizes):
             buf += "%s %s " % (s, w)
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
 
     def testNoComm(self):
         with raises_kind(CosimulationError, _error.NoCommunication):
@@ -173,11 +198,11 @@ class TestCosimulation:
     def cosimNoComm():
         wt = int(os.environ['MYHDL_TO_PIPE'])
         rf = int(os.environ['MYHDL_FROM_PIPE'])
-        os.write(wt, b"FROM 0000")
+        os.write(wt, b"FROM 0000\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"TO 0000")
+        os.write(wt, b"TO 0000\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"START ")
+        os.write(wt, b"START \n")
         os.read(rf, MAXLINE)
 
     def testFromSignalsDupl(self):
@@ -192,7 +217,7 @@ class TestCosimulation:
         for s, w in zip(fromSignames, fromSizes):
             buf += "%s %s " % (s, w)
         buf += "bb 5"
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
 
     def testToSignalsDupl(self):
         with raises_kind(CosimulationError, _error.DuplicateSigNames):
@@ -206,7 +231,7 @@ class TestCosimulation:
         for s, w in zip(toSignames, toSizes):
             buf += "%s %s " % (s, w)
         buf += "fff 6"
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
 
     def testFromSignalVals(self):
         cosim = Cosimulation(exe + "cosimFromSignalVals", **allSigs)
@@ -221,13 +246,13 @@ class TestCosimulation:
         buf = "FROM 00 "
         for s, w in zip(fromSignames, fromSizes):
             buf += "%s %s " % (s, w)
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"TO 0000 a 1")
+        os.write(wt, b"TO 0000 a 1\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"START")
+        os.write(wt, b"START\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"DUMMY")
+        os.write(wt, b"DUMMY\n")
         s = os.read(rf, MAXLINE)
         vals = [int(e, 16) for e in s.split()[1:]]
         assert vals == fromVals
@@ -252,14 +277,14 @@ class TestCosimulation:
         buf = "FROM 00 "
         for s, w in zip(fromSignames, fromSizes):
             buf += "%s %s " % (s, w)
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
         os.read(rf, MAXLINE)
         buf = "TO 00 "
         for s, w in zip(toSignames, toSizes):
             buf += "%s %s " % (s, w)
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
         os.read(rf, MAXLINE)
-        os.write(wt, b"START")
+        os.write(wt, b"START\n")
         os.read(rf, MAXLINE)
         buf = "0 "
         for s, v in zip(toSignames, toVals):
@@ -267,7 +292,7 @@ class TestCosimulation:
             buf += " "
             buf += hex(v)[2:]
             buf += " "
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
         os.read(rf, MAXLINE)
         buf = "0 "
         for s, v in zip(toSignames, toXVals):
@@ -275,7 +300,7 @@ class TestCosimulation:
             buf += " "
             buf += v
             buf += " "
-        os.write(wt, buf.encode())
+        os.write(wt, buf.encode() + b"\n")
 
 
 class _RecordingSignal:
@@ -306,7 +331,7 @@ def test_get_non_hex_value_assigns_plain_zero():
         cosim._rt = rd
         cosim._toSigDict = {'a': sig}
         cosim._getMode = 1
-        os.write(wr, b"0 a qq ")
+        os.write(wr, b"0 a qq \n")
         cosim._get()
         assert len(sig.assigned) == 1
         v = sig.assigned[0]

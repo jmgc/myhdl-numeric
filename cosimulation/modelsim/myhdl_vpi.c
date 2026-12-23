@@ -1,15 +1,13 @@
 
 #include <stdlib.h>
 #include <unistd.h>
+#include <errno.h>
 #include <assert.h>
 #include <string.h>
 #include <stdio.h>
 #include "vpi_user.h"
 #include "sv_vpi_user.h"
 
-#define MAXLINE 4096
-#define MAXWIDTH 10
-#define MAXARGS 64
 // #define DEBUG 1
 
 /* Sized variables */
@@ -29,12 +27,38 @@ typedef unsigned long long myhdl_time64_t;
 static int rpipe;
 static int wpipe;
 
+static int pipe_read(void *buf, size_t count)
+{
+  ssize_t n;
+
+  do {
+    n = read(rpipe, buf, count);
+  } while (n < 0 && errno == EINTR);
+  return (int) n;
+}
+
+static int pipe_write(const void *buf, size_t count)
+{
+  ssize_t n;
+
+  do {
+    n = write(wpipe, buf, count);
+  } while (n < 0 && errno == EINTR);
+  return (int) n;
+}
+
+#include "../myhdl_pipe.h"
+
+/* the message being sent or received, and a copy of the last one
+ * received, which holds the values for the delta callback */
+static myhdl_buf buf;
+static myhdl_buf bufcp;
+
 static vpiHandle from_myhdl_systf_handle = NULL;
 static vpiHandle to_myhdl_systf_handle = NULL;
 
-static char changeFlag[MAXARGS];
+static char *changeFlag = NULL;
 
-static char bufcp[MAXLINE];
 
 static myhdl_time64_t myhdl_time;
 static myhdl_time64_t verilog_time;
@@ -93,9 +117,6 @@ static PLI_INT32 from_myhdl_calltf(PLI_BYTE8 *user_data)
 {
   vpiHandle reg_iter, reg_handle;
   s_vpi_time verilog_time_s;
-  char buf[MAXLINE];
-  char s[MAXWIDTH];
-  int n;
 
   static int from_myhdl_flag = 0;
 
@@ -116,7 +137,8 @@ static PLI_INT32 from_myhdl_calltf(PLI_BYTE8 *user_data)
     vpi_control(vpiFinish, 1);  /* abort simulation */
     return(0);
   }
-  sprintf(buf, "FROM 0 ");
+  buf_clear(&buf);
+  buf_add(&buf, "FROM 0 ");
   pli_time = 0;
   delta = 0;
 
@@ -129,23 +151,19 @@ static PLI_INT32 from_myhdl_calltf(PLI_BYTE8 *user_data)
       vpi_control(vpiFinish, 1);  /* abort simulation */
       return(0);
     }
-    strcat(buf, vpi_get_str(vpiName, reg_handle));
-    strcat(buf, " ");
-    sprintf(s, "%d ", vpi_get(vpiSize, reg_handle));
-    strcat(buf, s);
+    buf_add(&buf, vpi_get_str(vpiName, reg_handle));
+    buf_add(&buf, " ");
+    buf_add_int(&buf, vpi_get(vpiSize, reg_handle));
+    buf_add(&buf, " ");
     vpi_free_object(reg_handle);
   }
   //vpi_free_object(reg_iter);
 
-  n = write(wpipe, buf, strlen(buf));
-
-  if ((n = read(rpipe, buf, MAXLINE)) == 0) {
+  if (pipe_send(buf.s) || pipe_recv(&buf)) {
     vpi_printf("Info: MyHDL simulator down\n");
     vpi_control(vpiFinish, 1);  /* abort simulation */
     return(0);
   }
-  assert(n > 0);
-  buf[n] = '\0';
 
   return(0);
 }
@@ -153,9 +171,7 @@ static PLI_INT32 from_myhdl_calltf(PLI_BYTE8 *user_data)
 static PLI_INT32 to_myhdl_calltf(PLI_BYTE8 *user_data)
 {
   vpiHandle net_iter, net_handle, cb_h;
-  char buf[MAXLINE];
-  char s[MAXWIDTH];
-  int n;
+  char *flags;
   int i;
   int *id;
   s_cb_data cb_data_s;
@@ -181,7 +197,8 @@ static PLI_INT32 to_myhdl_calltf(PLI_BYTE8 *user_data)
     vpi_control(vpiFinish, 1);  /* abort simulation */
     return(0);
   }
-  sprintf(buf, "TO 0 ");
+  buf_clear(&buf);
+  buf_add(&buf, "TO 0 ");
   pli_time = 0;
   delta = 0;
 
@@ -196,14 +213,17 @@ static PLI_INT32 to_myhdl_calltf(PLI_BYTE8 *user_data)
   to_myhdl_systf_handle = vpi_handle(vpiSysTfCall, NULL);
   net_iter = vpi_iterate(vpiArgument, to_myhdl_systf_handle);
   while ((net_handle = vpi_scan(net_iter)) != NULL) {
-    if (i == MAXARGS) {
-      vpi_printf("ERROR: $to_myhdl max #args (%d) exceeded\n", MAXARGS);
+    flags = realloc(changeFlag, i + 1);
+    if (flags == NULL) {
+      vpi_printf("ERROR: $to_myhdl out of memory\n");
       vpi_control(vpiFinish, 1);  /* abort simulation */
+      return(0);
     }
-    strcat(buf, vpi_get_str(vpiName, net_handle));
-    strcat(buf, " ");
-    sprintf(s, "%d ", vpi_get(vpiSize, net_handle));
-    strcat(buf, s);
+    changeFlag = flags;
+    buf_add(&buf, vpi_get_str(vpiName, net_handle));
+    buf_add(&buf, " ");
+    buf_add_int(&buf, vpi_get(vpiSize, net_handle));
+    buf_add(&buf, " ");
     changeFlag[i] = 0;
     id = malloc(sizeof(int));
     *id = i;
@@ -216,15 +236,11 @@ static PLI_INT32 to_myhdl_calltf(PLI_BYTE8 *user_data)
   }
   //vpi_free_object(net_iter);
 
-  n = write(wpipe, buf, strlen(buf));
-
-  if ((n = read(rpipe, buf, MAXLINE)) == 0) {
+  if (pipe_send(buf.s) || pipe_recv(&buf)) {
     vpi_printf("ABORT from $to_myhdl\n");
     vpi_control(vpiFinish, 1);  /* abort simulation */
     return(0);
   }
-  buf[n] = '\0';
-  assert(n > 0);
 
   // register read-only callback //
   time_s.type = vpiSimTime;
@@ -264,8 +280,6 @@ static PLI_INT32 readonly_callback(p_cb_data cb_data)
   s_vpi_time verilog_time_s;
   s_vpi_value value_s;
   s_vpi_time time_s;
-  char buf[MAXLINE];
-  int n;
   int i;
   char *myhdl_time_string;
   myhdl_time64_t delay;
@@ -274,16 +288,14 @@ static PLI_INT32 readonly_callback(p_cb_data cb_data)
 
   if (start_flag) {
     start_flag = 0;
-    n = write(wpipe, "START", 5);
     // vpi_printf("INFO: RO cb at start-up\n");
-    if ((n = read(rpipe, buf, MAXLINE)) == 0) {
+    if (pipe_send("START") || pipe_recv(&buf)) {
       vpi_printf("ABORT from RO cb at start-up\n");
       vpi_control(vpiFinish, 1);  /* abort simulation */
+      return(0);
     }
-    assert(n > 0);
   }
 
-  buf[0] = '\0';
   verilog_time_s.type = vpiSimTime;
   vpi_get_time(NULL, &verilog_time_s);
   verilog_time = timestruct_to_time(&verilog_time_s);
@@ -294,17 +306,19 @@ static PLI_INT32 readonly_callback(p_cb_data cb_data)
   /* Icarus 0.7 fails on this assertion beyond 32 bits due to a bug */
   // assert(verilog_time == pli_time * 1000 + delta);
   assert( (verilog_time & 0xFFFFFFFF) == ( (pli_time * 1000 + delta) & 0xFFFFFFFF ) );
-  sprintf(buf, "%llu ", pli_time);
+  buf_clear(&buf);
+  buf_add_int(&buf, (long long) pli_time);
+  buf_add(&buf, " ");
   net_iter = vpi_iterate(vpiArgument, to_myhdl_systf_handle);
   value_s.format = vpiHexStrVal;
   i = 0;
   while ((net_handle = vpi_scan(net_iter)) != NULL) {
     if (changeFlag[i]) {
-      strcat(buf, vpi_get_str(vpiName, net_handle));
-      strcat(buf, " ");
+      buf_add(&buf, vpi_get_str(vpiName, net_handle));
+      buf_add(&buf, " ");
       vpi_get_value(net_handle, &value_s);
-      strcat(buf, value_s.value.str);
-      strcat(buf, " ");
+      buf_add(&buf, value_s.value.str);
+      buf_add(&buf, " ");
       changeFlag[i] = 0;
     }
     i++;
@@ -312,21 +326,18 @@ static PLI_INT32 readonly_callback(p_cb_data cb_data)
   }
   //vpi_free_object(net_iter);
 
-  n = write(wpipe, buf, strlen(buf));
-  if ((n = read(rpipe, buf, MAXLINE)) == 0) {
+  if (pipe_send(buf.s) || pipe_recv(&buf)) {
     // vpi_printf("ABORT from RO cb\n");
     vpi_control(vpiFinish, 1);  /* abort simulation */
     return(0);
   }
-  assert(n > 0);
-  buf[n] = '\0';
 
 
 
   /* save copy for later callback */
-  strcpy(bufcp, buf);
+  buf_copy(&bufcp, &buf);
 
-  myhdl_time_string = strtok(buf, " ");
+  myhdl_time_string = strtok(buf.s, " ");
   myhdl_time = (myhdl_time64_t) strtoull(myhdl_time_string, (char **) NULL, 10);
   delay = (myhdl_time - pli_time) * 1000;
   assert(delay >= 0);
@@ -408,7 +419,7 @@ static PLI_INT32 delta_callback(p_cb_data cb_data)
   }
 
   /* skip time value */
-  strtok(bufcp, " ");
+  strtok(bufcp.s, " ");
 
   reg_iter = vpi_iterate(vpiArgument, from_myhdl_systf_handle);
 

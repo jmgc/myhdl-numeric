@@ -23,28 +23,53 @@
 #include <string.h>
 #include <ctype.h>
 #include <unistd.h>
+#include <errno.h>
 #include <assert.h>
 
 #include "vpi_user.h"
-
-#define MAXLINE 4096
-#define MAXARGS 1024
 
 typedef unsigned long long myhdl_time64_t;
 
 static int rpipe;
 static int wpipe;
 
-static vpiHandle from_handles[MAXARGS];
-static int from_sizes[MAXARGS];
+static int pipe_read(void *buf, size_t count)
+{
+  ssize_t n;
+
+  do {
+    n = read(rpipe, buf, count);
+  } while (n < 0 && errno == EINTR);
+  return (int) n;
+}
+
+static int pipe_write(const void *buf, size_t count)
+{
+  ssize_t n;
+
+  do {
+    n = write(wpipe, buf, count);
+  } while (n < 0 && errno == EINTR);
+  return (int) n;
+}
+
+#include "../myhdl_pipe.h"
+
+static vpiHandle *from_handles = NULL;
+static int *from_sizes = NULL;
 static int n_from = 0;
 
-static vpiHandle to_handles[MAXARGS];
-static int to_sizes[MAXARGS];
-static char *to_last[MAXARGS];   /* last value sent, hex string */
+static vpiHandle *to_handles = NULL;
+static int *to_sizes = NULL;
+static char **to_last = NULL;    /* last value sent, hex string */
 static int n_to = 0;
 
-static char bufcp[MAXLINE];
+/* the message being sent or received, and a copy of the last one
+ * received, which holds the values for the delta callback */
+static myhdl_buf buf;
+static myhdl_buf bufcp;
+static myhdl_buf hexval;         /* a value as a hex string */
+static myhdl_buf binval;         /* a value as a binary string */
 
 static myhdl_time64_t scale = 1000000;
 static myhdl_time64_t myhdl_time;
@@ -99,11 +124,12 @@ static const char *port_name(vpiHandle h)
 
 /* Read a signal as a binary string and convert it to the hex string
  * format the MyHDL side expects. Any 'Z' -> "z", any other non-0/1
- * (U, X, W, -, ...) -> "x".  The result is written into out. */
-static void get_hex(vpiHandle h, char *out)
+ * (U, X, W, -, ...) -> "x".  The result is left in hexval. */
+static void get_hex(vpiHandle h)
 {
   s_vpi_value v;
   const char *b;
+  char *out;
   int len, i, nibble, k, o;
   int has_z = 0, has_x = 0;
 
@@ -111,6 +137,9 @@ static void get_hex(vpiHandle h, char *out)
   vpi_get_value(h, &v);
   b = v.value.str;
   len = (int) strlen(b);
+  buf_clear(&hexval);
+  buf_reserve(&hexval, (size_t) len / 4 + 1);
+  out = hexval.s;
   for (i = 0; i < len; i++) {
     char c = b[i];
     if (c == 'Z' || c == 'z')
@@ -118,8 +147,8 @@ static void get_hex(vpiHandle h, char *out)
     else if (c != '0' && c != '1' && c != 'H' && c != 'L' && c != 'h' && c != 'l')
       has_x = 1;
   }
-  if (has_x) { strcpy(out, "x"); return; }
-  if (has_z) { strcpy(out, "z"); return; }
+  if (has_x) { strcpy(out, "x"); hexval.len = 1; return; }
+  if (has_z) { strcpy(out, "z"); hexval.len = 1; return; }
 
   /* group bits in nibbles from the LSB (right end) */
   o = 0;
@@ -137,17 +166,17 @@ static void get_hex(vpiHandle h, char *out)
   if (o == 0)
     out[o++] = '0';
   out[o] = '\0';
+  hexval.len = (size_t) o;
 }
 
 /* Drive a signal from a MyHDL hex string. */
 static void put_hex(vpiHandle h, int size, const char *hex)
 {
   s_vpi_value v;
-  char bin[MAXLINE];
   int i, hl = (int) strlen(hex);
 
-  if (size >= MAXLINE)
-    size = MAXLINE - 1;
+  buf_clear(&binval);
+  buf_reserve(&binval, (size_t) size);
   for (i = 0; i < size; i++) {
     /* bit (size-1-i) of the value */
     int bit = size - 1 - i;
@@ -157,11 +186,12 @@ static void put_hex(vpiHandle h, int size, const char *hex)
       char c = (char) tolower((unsigned char) hex[ci]);
       nib = isdigit((unsigned char) c) ? c - '0' : c - 'a' + 10;
     }
-    bin[i] = (nib >> (bit % 4)) & 1 ? '1' : '0';
+    binval.s[i] = (nib >> (bit % 4)) & 1 ? '1' : '0';
   }
-  bin[size] = '\0';
+  binval.s[size] = '\0';
+  binval.len = (size_t) size;
   v.format = vpiBinStrVal;
-  v.value.str = bin;
+  v.value.str = binval.s;
   vpi_put_value(h, &v, NULL, vpiNoDelay);
 }
 
@@ -190,19 +220,31 @@ static int init_pipes(void)
 
 static int handshake(const char *msg)
 {
-  char buf[MAXLINE];
-  ssize_t n;
+  return pipe_send(msg) || pipe_recv(&buf);
+}
 
-  if (write(wpipe, msg, strlen(msg)) < 0)
+/* Make room for one more port in a list of n. */
+static int grow_ports(vpiHandle **handles, int **sizes, char ***last, int n)
+{
+  void *p;
+
+  if ((p = realloc(*handles, (n + 1) * sizeof **handles)) == NULL)
     return 1;
-  n = read(rpipe, buf, MAXLINE - 1);
-  return n <= 0;
+  *handles = p;
+  if ((p = realloc(*sizes, (n + 1) * sizeof **sizes)) == NULL)
+    return 1;
+  *sizes = p;
+  if (last != NULL) {
+    if ((p = realloc(*last, (n + 1) * sizeof **last)) == NULL)
+      return 1;
+    *last = p;
+  }
+  return 0;
 }
 
 static PLI_INT32 start_callback(p_cb_data cb_data)
 {
   vpiHandle top_iter, top, port_iter, port;
-  char buf[MAXLINE], s[64];
 
   (void) cb_data;
   if (init_pipes())
@@ -221,35 +263,45 @@ static PLI_INT32 start_callback(p_cb_data cb_data)
     if (size <= 0)
       size = 1;
     if (dir == vpiInput) {
-      if (n_from >= MAXARGS) { abort_sim("ERROR: myhdl: too many ports"); return 0; }
+      if (grow_ports(&from_handles, &from_sizes, NULL, n_from)) {
+        abort_sim("ERROR: myhdl: out of memory");
+        return 0;
+      }
       from_handles[n_from] = port;
       from_sizes[n_from++] = size;
     } else {
-      if (n_to >= MAXARGS) { abort_sim("ERROR: myhdl: too many ports"); return 0; }
+      if (grow_ports(&to_handles, &to_sizes, &to_last, n_to)) {
+        abort_sim("ERROR: myhdl: out of memory");
+        return 0;
+      }
       to_handles[n_to] = port;
       to_sizes[n_to] = size;
       to_last[n_to++] = NULL;
     }
   }
 
-  strcpy(buf, "FROM 0 ");
+  buf_clear(&buf);
+  buf_add(&buf, "FROM 0 ");
   for (int i = 0; i < n_from; i++) {
-    strcat(buf, port_name(from_handles[i]));
-    sprintf(s, " %d ", from_sizes[i]);
-    strcat(buf, s);
+    buf_add(&buf, port_name(from_handles[i]));
+    buf_add(&buf, " ");
+    buf_add_int(&buf, from_sizes[i]);
+    buf_add(&buf, " ");
   }
-  if (handshake(buf)) {
+  if (handshake(buf.s)) {
     abort_sim("Info: MyHDL simulator down");
     return 0;
   }
 
-  strcpy(buf, "TO 0 ");
+  buf_clear(&buf);
+  buf_add(&buf, "TO 0 ");
   for (int i = 0; i < n_to; i++) {
-    strcat(buf, port_name(to_handles[i]));
-    sprintf(s, " %d ", to_sizes[i]);
-    strcat(buf, s);
+    buf_add(&buf, port_name(to_handles[i]));
+    buf_add(&buf, " ");
+    buf_add_int(&buf, to_sizes[i]);
+    buf_add(&buf, " ");
   }
-  if (handshake(buf)) {
+  if (handshake(buf.s)) {
     abort_sim("ABORT from myhdl TO handshake");
     return 0;
   }
@@ -266,8 +318,6 @@ static PLI_INT32 readonly_callback(p_cb_data cb_data)
 {
   s_vpi_time sim_time_s;
   myhdl_time64_t sim_time, delay;
-  char buf[MAXLINE], hex[MAXLINE];
-  ssize_t n;
   static int start_flag = 1;
 
   (void) cb_data;
@@ -287,28 +337,28 @@ static PLI_INT32 readonly_callback(p_cb_data cb_data)
                sim_time, pli_time * scale + delta);
   }
 
-  sprintf(buf, "%llu ", pli_time);
+  buf_clear(&buf);
+  buf_add_int(&buf, (long long) pli_time);
+  buf_add(&buf, " ");
   for (int i = 0; i < n_to; i++) {
-    get_hex(to_handles[i], hex);
-    if (to_last[i] == NULL || strcmp(to_last[i], hex) != 0) {
+    get_hex(to_handles[i]);
+    if (to_last[i] == NULL || strcmp(to_last[i], hexval.s) != 0) {
       free(to_last[i]);
-      to_last[i] = strdup(hex);
-      strcat(buf, port_name(to_handles[i]));
-      strcat(buf, " ");
-      strcat(buf, hex);
-      strcat(buf, " ");
+      to_last[i] = strdup(hexval.s);
+      buf_add(&buf, port_name(to_handles[i]));
+      buf_add(&buf, " ");
+      buf_add(&buf, hexval.s);
+      buf_add(&buf, " ");
     }
   }
 
-  if (write(wpipe, buf, strlen(buf)) < 0 ||
-      (n = read(rpipe, buf, MAXLINE - 1)) <= 0) {
+  if (pipe_send(buf.s) || pipe_recv(&buf)) {
     vpi_control(vpiFinish, 1);
     return 0;
   }
-  buf[n] = '\0';
-  strcpy(bufcp, buf);
+  buf_copy(&bufcp, &buf);
 
-  myhdl_time = strtoull(strtok(buf, " "), NULL, 10);
+  myhdl_time = strtoull(strtok(buf.s, " "), NULL, 10);
   assert(myhdl_time >= pli_time);
   delay = (myhdl_time - pli_time) * scale;
   if (delay > 0) {
@@ -344,7 +394,7 @@ static PLI_INT32 delta_callback(p_cb_data cb_data)
   if (delta == 0)
     return 0;
 
-  strtok(bufcp, " ");  /* skip time */
+  strtok(bufcp.s, " ");  /* skip time */
   while ((tok = strtok(NULL, " ")) != NULL && i < n_from) {
     put_hex(from_handles[i], from_sizes[i], tok);
     i++;

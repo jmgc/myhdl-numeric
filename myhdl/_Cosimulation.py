@@ -33,6 +33,26 @@ from os import set_inheritable
 _MAXLINE = 4096
 
 
+def _readmsg(fd):
+    """ One message from the simulator: a line of any length, which a pipe
+    may deliver in several reads. Returns '' when the simulator ended. """
+    chunks = []
+    while True:
+        chunk = os.read(fd, _MAXLINE)
+        if not chunk:
+            return ''
+        chunks.append(chunk)
+        if chunk.endswith(b"\n"):
+            return b"".join(chunks)[:-1].decode()
+
+
+def _writemsg(fd, msg):
+    """ Send one message and its newline; os.write may take part of it. """
+    data = (msg + "\n").encode()
+    while data:
+        data = data[os.write(fd, data):]
+
+
 class _error:
     pass
 _error.MultipleCosim = "Only a single cosimulator allowed"
@@ -125,7 +145,7 @@ class Cosimulation:
         os.close(wt)
         os.close(rf)
         while 1:
-            s = os.read(rt, _MAXLINE).decode()
+            s = _readmsg(rt)
             if not s:
                 raise CosimulationError(_error.SimulationEnd)
             e = s.split()
@@ -141,7 +161,7 @@ class Cosimulation:
                     fromSignames.append(n)
                     fromSigs.append(kwargs[n])
                     fromSizes.append(int(e[i+1]))
-                os.write(wf, b"OK")
+                _writemsg(wf, "OK")
             elif e[0] == "TO":
                 if int(e[1]) != 0:
                     raise CosimulationError(_error.TimeZero, "$to_myhdl")
@@ -155,11 +175,11 @@ class Cosimulation:
                     toSigs.append(kwargs[n])
                     toSigDict[n] = kwargs[n]
                     toSizes.append(int(e[i+1]))
-                os.write(wf, b"OK")
+                _writemsg(wf, "OK")
             elif e[0] == "START":
                 if not toSignames:
                     raise CosimulationError(_error.NoCommunication)
-                os.write(wf, b"OK")
+                _writemsg(wf, "OK")
                 break
             else:
                 raise CosimulationError("Unexpected cosim input")
@@ -167,7 +187,7 @@ class Cosimulation:
     def _get(self):
         if not self._getMode:
             return
-        buf = os.read(self._rt, _MAXLINE).decode()
+        buf = _readmsg(self._rt)
         if not buf:
             raise CosimulationError(_error.SimulationEnd)
         e = buf.split()
@@ -207,7 +227,7 @@ class Cosimulation:
                 if buf[-1] == 'L':
                     buf = buf[:-1] # strip trailing L
                 buflist.append(buf)
-        os.write(self._wf, (" ".join(buflist)).encode())
+        _writemsg(self._wf, " ".join(buflist))
         self._getMode = 1
 
     def _waiter(self):
