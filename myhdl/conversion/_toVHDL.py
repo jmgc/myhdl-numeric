@@ -3196,6 +3196,9 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             ori = node.left.vhdOri | node.right.vhdOri
         elif isinstance(node.op, ast.BitXor):
             ori = node.left.vhdOri ^ node.right.vhdOri
+        if _mixesUintbaSintba(node):
+            # the operation is already signed (see inferBitOpType)
+            ori = copy(node.vhdOri)
         ori.trunc = True
         pre, suf = self.inferCast(node, node.vhd, ori)
         preori, sufori = self.inferCast(node, ori, node.vhdOri)
@@ -4885,6 +4888,17 @@ def _wrapsAtWidth(node):
     return _isNumeric(obj) and type(obj) is not bitarray
 
 
+def _mixesUintbaSintba(node):
+    """True for a bitwise operation of a uintba with a sintba: the
+    simulation reads the uintba as a sintba one bit wider, so the
+    operation and its result are signed."""
+    left, right = node.left.vhdOri, node.right.vhdOri
+    mixed = (isinstance(left, vhd_unsigned) and
+             isinstance(right, vhd_signed)) or \
+        (isinstance(left, vhd_signed) and isinstance(right, vhd_unsigned))
+    return mixed and not (_isRawBits(node.left) or _isRawBits(node.right))
+
+
 def _isRawBits(node):
     """True when an expression node holds raw bits: a plain bitarray
     (a concat result, a ConcatSignal, or a variable or signal of that
@@ -6531,7 +6545,15 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         high = 0
         if (isinstance(left, vhd_unsigned) & isinstance(right, vhd_signed)) or \
                 (isinstance(left, vhd_signed) & isinstance(right, vhd_unsigned)):
-            high = 1
+            if not _mixesUintbaSintba(node):
+                high = 1
+            else:
+                # a uintba with a sintba: the uintba is read as a signed
+                # one bit wider and the result is signed, as in simulation
+                if isinstance(left, vhd_unsigned):
+                    left = vhd_signed(left.size + 1)
+                else:
+                    right = vhd_signed(right.size + 1)
         if isinstance(node.op, ast.BitAnd):
             obj = left & right
         elif isinstance(node.op, ast.BitOr):

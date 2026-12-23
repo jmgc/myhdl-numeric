@@ -242,12 +242,15 @@ def test_bitarray_operands_keep_raw_bits():
     # them; .unsigned() adds the zero bit that keeps them positive
     assert repr(sfixba(b3, 4, 0)) == 'sfixba(-0x3., high=4, low=0)'
     assert repr(sfixba(b3.unsigned(), 4, 0)) == 'sfixba(+0x5., high=4, low=0)'
+    # arithmetic with raw bits is refused: read them as an sfixba first
     x = sfixba(1.5, 4, -2)
-    x += bitarray(0b11, 1, -1)
+    x += sfixba(bitarray(0b11, 1, -1), 1, -1)
     assert repr(x) == 'sfixba(+0x1.0, high=4, low=-2)'
     x = sfixba(1.5, 4, -2)
-    x -= bitarray(0b11, 1, -1)
+    x -= sfixba(bitarray(0b11, 1, -1), 1, -1)
     assert repr(x) == 'sfixba(+0x2.0, high=4, low=-2)'
+    with pytest.raises(TypeError, match=r"a bitarray \(raw bits\)"):
+        x += bitarray(0b11, 1, -1)
 
 
 BITS_COMPARE = r"compare uintba\(\.\.\.\) or sintba\(\.\.\.\) of it"
@@ -318,11 +321,14 @@ def test_bitarray_arithmetic_advice():
 
 def test_numeric_operators_with_bitarray_unchanged():
     b = bitarray(5, 4, 0)
-    # the numeric types keep their results with raw bits
-    assert repr(sfixba(1.5, 4, -2) + b) == repr(b + sfixba(1.5, 4, -2))
+    # bitwise operators with raw bits keep raw bits
     assert type(b & uintba(1, 4)) is bitarray
     assert type(uintba(1, 4) & b) is bitarray
-    assert b < sfixba(7.5, 5, -2)
+    # arithmetic and ordering with raw bits are refused, sfixba included
+    with pytest.raises(TypeError, match=r"a bitarray \(raw bits\)"):
+        sfixba(1.5, 4, -2) + b
+    with pytest.raises(TypeError, match=r"a bitarray \(raw bits\)"):
+        b < sfixba(7.5, 5, -2)
     # numeric types that do not support an operator return NotImplemented
     assert bitarray.__add__(uintba(1, 4), 1) is NotImplemented
     assert bitarray.__lt__(uintba(1, 4), 1) is NotImplemented

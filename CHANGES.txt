@@ -145,6 +145,15 @@ place.
 * sfixba from a string whose point is not at low warns (it raised
   AttributeError: a typo in the warning).
 
+* A uintba with a sintba gives a sintba in either operand order: the
+  uintba is read as sintba(u), one bit wider. u op s gave a uintba before
+  (uintba(15, 4) * sintba(-1, 4) was 241). Bitwise operators too, in
+  simulation and in VHDL.
+
+* Arithmetic and ordering of raw bits (a bitarray) with an sfixba raise
+  TypeError, as with uintba and sintba: read the bits as sfixba(bits, fmt)
+  first. Bitwise operators with raw bits are unchanged.
+
 * An int wider than the 32-bit HDL integer converts as Python computes it:
   int() of a wide uintba, sintba or sfixba and int literal expressions
   such as 2**40 - 1 become signed vectors wide enough for the value

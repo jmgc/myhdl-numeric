@@ -134,6 +134,12 @@ Other changes
     ``uintba(5, 8)`` and ``5`` are one key in a set);
   - an ``sfixba`` from a string whose point is not at *low* warns, instead
     of raising :exc:`AttributeError`.
+  - a ``uintba`` with a ``sintba`` gives a ``sintba`` in either operand
+    order, the ``uintba`` read as ``sintba(u)``; ``u * s`` gave a
+    ``uintba`` before;
+  - arithmetic and ordering of raw bits with an ``sfixba`` raise
+    :exc:`TypeError`, as with the other numeric types: read the bits as
+    ``sfixba(bits, fmt)`` first.
 
 * An :class:`int` wider than the 32-bit HDL ``integer`` converts, as
   Python computes it: ``int()`` of a wide ``uintba``, ``sintba`` or

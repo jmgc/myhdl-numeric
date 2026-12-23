@@ -803,3 +803,45 @@ def test_signal_int_too_wide_warns(typ, value):
         s.next = value
     s._update()
     assert int(s) == (-6 if typ is sintba else 10)
+
+
+MIXED_OPS = [operator.add, operator.sub, operator.mul, operator.floordiv,
+             operator.mod, operator.and_, operator.or_, operator.xor]
+
+
+@pytest.mark.parametrize('op', MIXED_OPS, ids=lambda op: op.__name__)
+def test_uintba_with_sintba_gives_sintba(op):
+    # either operand order: the uintba is read as the sintba of its value
+    for uw in range(1, 6):
+        for sw in range(1, 6):
+            for uv in range(1 << uw):
+                for sv in range(-(1 << (sw - 1)), 1 << (sw - 1)):
+                    u = uintba(uv, uw)
+                    s = sintba(sv, sw)
+                    su = sintba(u)
+                    if op in (operator.floordiv, operator.mod) and sv == 0:
+                        continue
+                    left = op(u, s)
+                    assert type(left) is sintba, (op, u, s)
+                    assert repr(left) == repr(op(su, s)), (op, u, s)
+                    if uv == 0:
+                        continue
+                    right = op(s, u)
+                    assert type(right) is sintba, (op, s, u)
+                    assert repr(right) == repr(op(s, su)), (op, s, u)
+
+
+def test_uintba_with_sintba_example():
+    u = uintba(15, 4)
+    s = sintba(-1, 4)
+    assert repr(u * s) == repr(s * u) == 'sintba(-0xf, high=9)'
+    assert int(u + s) == int(s + u) == 14
+
+
+@pytest.mark.parametrize('op', [operator.iadd, operator.isub, operator.imul],
+                         ids=lambda op: op.__name__)
+def test_uintba_in_place_with_sintba_keeps_uintba(op):
+    u = uintba(5, 4)
+    result = op(u, sintba(-3, 4))
+    assert type(result) is uintba
+    assert int(result) == {'iadd': 2, 'isub': 8, 'imul': 1}[op.__name__]

@@ -29,7 +29,9 @@ import operator
 from copy import copy, deepcopy
 
 from myhdl import sfixba, fixmath
-from myhdl import sintba
+from myhdl import sintba, bitarray
+
+import pytest
 
 import warnings
 import random
@@ -1344,3 +1346,33 @@ def test_equal_values_hash_equal():
 
 if __name__ == "__main__":
     unittest.main()
+
+
+RAW_BITS = "a bitarray \\(raw bits\\)"
+
+
+@pytest.mark.parametrize('expr', [
+    'b + f', 'f + b', 'b - f', 'f - b', 'b * f', 'f * b', 'f / b', 'b / f',
+    'f // b', 'b // f', 'f % b', 'b % f', 'f < b', 'b < f', 'f <= b',
+    'f > b', 'f >= b', 'b >= f'])
+def test_raw_bits_with_sfixba_raise(expr):
+    b = bitarray(5, 4, 0)
+    f = sfixba(1.5, 4, -2)
+    with pytest.raises(TypeError, match=RAW_BITS):
+        eval(expr)
+
+
+@pytest.mark.parametrize('stmt', ['f += b', 'f -= b', 'f *= b', 'f //= b',
+                                  'f %= b'])
+def test_raw_bits_in_place_with_sfixba_raise(stmt):
+    b = bitarray(5, 4, 0)
+    f = sfixba(1.5, 4, -2)
+    with pytest.raises(TypeError, match=RAW_BITS):
+        exec(stmt)
+
+
+def test_raw_bits_read_as_sfixba_work():
+    b = bitarray(5, 4, 0)
+    f = sfixba(1.5, 4, -2)
+    assert float(f + sfixba(b, 4, 0)) == 6.5
+    assert repr(f & b) == "bitarray('000100', high=4, low=-2)"

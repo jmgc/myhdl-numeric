@@ -79,13 +79,25 @@ class sintba(bitarray):
         #     value = self._val
         # return type(self)(value, self)
 
+    def _signedPair(self, other):
+        """A uintba with a sintba: both operands as sintba, the uintba
+        read as the sintba of its value (one bit wider), so the result is
+        a sintba whatever the operand order. None otherwise."""
+        if isinstance(other, sintba) and \
+                self.is_signed != other.is_signed:
+            left = self if self.is_signed else sintba(self)
+            right = other if other.is_signed else sintba(other)
+            return left, right
+        return None
+
     def __add__(self, other):
+        pair = self._signedPair(other)
+        if pair:
+            return pair[0] + pair[1]
         length = self._high
         if isinstance(other, int):
             value = other
         elif isinstance(other, sintba):
-            if self.is_signed and not other.is_signed:
-                other = other.signed()
             value = other._val
             length = other._high
         else:
@@ -107,12 +119,13 @@ class sintba(bitarray):
             return NotImplemented
 
     def __sub__(self, other):
+        pair = self._signedPair(other)
+        if pair:
+            return pair[0] - pair[1]
         length = self._high
         if isinstance(other, int):
             value = other
         elif isinstance(other, sintba):
-            if self.is_signed and not other.is_signed:
-                other = other.signed()
             value = other._val
             length = other._high
         else:
@@ -134,12 +147,13 @@ class sintba(bitarray):
             return NotImplemented
 
     def __mul__(self, other):
+        pair = self._signedPair(other)
+        if pair:
+            return pair[0] * pair[1]
         length = self._high
         if isinstance(other, int):
             value = other
         elif isinstance(other, sintba):
-            if self.is_signed and not other.is_signed:
-                other = other.signed()
             value = other._val
             length = other._high
         else:
@@ -162,11 +176,12 @@ class sintba(bitarray):
             return NotImplemented
 
     def __floordiv__(self, other):
+        pair = self._signedPair(other)
+        if pair:
+            return pair[0] // pair[1]
         if isinstance(other, int):
             other_value = other
         elif isinstance(other, sintba):
-            if self.is_signed and not other.is_signed:
-                other = other.signed()
             other_value = other._val
         else:
             return NotImplemented
@@ -185,12 +200,13 @@ class sintba(bitarray):
             return NotImplemented
 
     def __mod__(self, other):
+        pair = self._signedPair(other)
+        if pair:
+            return pair[0] % pair[1]
         size = self._high
         if isinstance(other, int):
             value = other
         elif isinstance(other, sintba):
-            if self.is_signed and not other.is_signed:
-                other = other.signed()
             value = other._val
             size = other._high
         else:
@@ -273,6 +289,9 @@ class sintba(bitarray):
             return NotImplemented
 
     def __and__(self, other):
+        pair = self._signedPair(other)
+        if pair:
+            return pair[0] & pair[1]
         if isinstance(other, sintba):
             return bitarray.__and__(self, other)
         else:
@@ -281,6 +300,9 @@ class sintba(bitarray):
     __rand__ = __and__
 
     def __or__(self, other):
+        pair = self._signedPair(other)
+        if pair:
+            return pair[0] | pair[1]
         if isinstance(other, sintba):
             return bitarray.__or__(self, other)
         else:
@@ -289,6 +311,9 @@ class sintba(bitarray):
     __ror__ = __or__
 
     def __xor__(self, other):
+        pair = self._signedPair(other)
+        if pair:
+            return pair[0] ^ pair[1]
         if isinstance(other, sintba):
             return bitarray.__xor__(self, other)
         else:

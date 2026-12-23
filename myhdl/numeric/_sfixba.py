@@ -86,6 +86,14 @@ class fixmath:
     guard_bits = property(_get_guard_bits, None)
 
 
+def _rawBitsSfixbaError():
+    """The TypeError for arithmetic or an ordering of raw bits with an
+    sfixba: raw bits have no value until a constructor reads them."""
+    return TypeError("unsupported operand: a bitarray (raw bits) has no "
+                     "numeric value: use sfixba(...), uintba(...) or "
+                     "sintba(...) of it")
+
+
 class sfixba(bitarray):
     """Fixed Point bit array
 
@@ -687,6 +695,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -706,6 +716,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -719,6 +731,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -738,6 +752,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -751,6 +767,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -770,6 +788,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -783,6 +803,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -813,6 +835,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -826,6 +850,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -848,6 +874,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -861,6 +889,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -926,6 +956,8 @@ class sfixba(bitarray):
             value = sfixba(other, self)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = sfixba(other, maths=self)
         else:
@@ -1235,6 +1267,8 @@ class sfixba(bitarray):
             value = type(self)(other)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = type(self)(other, maths=self)
         else:
@@ -1252,6 +1286,8 @@ class sfixba(bitarray):
             value = type(self)(other)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = type(self)(other, maths=self)
         else:
@@ -1269,6 +1305,8 @@ class sfixba(bitarray):
             value = type(self)(other)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = type(self)(other, maths=self)
         else:
@@ -1286,6 +1324,8 @@ class sfixba(bitarray):
             value = type(self)(other)
         elif isinstance(other, sfixba):
             value = other
+        elif type(other) is bitarray:
+            raise _rawBitsSfixbaError()
         elif _isNumeric(other):
             value = type(self)(other, maths=self)
         else:

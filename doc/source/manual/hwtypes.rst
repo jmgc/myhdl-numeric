@@ -153,9 +153,22 @@ comparisons with integers work as expected:
 
 Bitwise operators (``&``, ``|``, ``^``, ``~``) work on numeric operands of
 the same type; give an integer constant a format first, e.g.
-``a & uintba(3, a)``. Mixing ``uintba`` and ``sintba`` in one expression
-is legal, but the result type then depends on the operand order. Make the
-intent explicit by converting one operand (see :ref:`hwtypes-signed`).
+``a & uintba(3, a)``.
+
+A ``uintba`` with a ``sintba`` gives a ``sintba``, in either operand order:
+the ``uintba`` is read as the ``sintba`` of its value, one bit wider, as
+``sintba(u)`` does:
+
+    >>> u, s = uintba(15, 4), sintba(-1, 4)
+    >>> u * s
+    sintba(-0xf, high=9)
+    >>> s * u
+    sintba(-0xf, high=9)
+    >>> u & s
+    sintba(0xf, high=5)
+
+An in-place operator keeps the type of its target: ``u += s`` leaves a
+``uintba``.
 
 To change the width of a value explicitly, use :meth:`~uintba.resize`. It
 sign-extends a ``sintba``:
@@ -610,7 +623,8 @@ must say how to read them before doing arithmetic or comparing them:
 * :func:`int` gives the unsigned value.
 * Comparing raw bits with a number, or using them in arithmetic, raises
   :exc:`TypeError`, which tells you to use ``uintba(...)`` or ``sintba(...)``
-  of them.
+  of them. This holds for an ``sfixba`` too: ``bits + f`` raises, and
+  ``sfixba(bits, f) + f`` says how to read them.
 * Shifts keep the width: bits shifted out are lost.
 * ``in`` looks at the bits one by one, as with an :class:`intbv`:
   ``1 in bits`` asks whether any bit is set, and ``0 in bits`` whether any
