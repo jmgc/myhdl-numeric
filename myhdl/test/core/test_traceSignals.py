@@ -286,3 +286,50 @@ def test_config_sim_options_apply_to_one_trace(vcd_dir, monkeypatch):
     second.run_sim()
     second.quit_sim()
     assert os.path.exists("blk_top.vcd")
+
+
+from myhdl import sfixba, sintba, uintba
+
+
+@block
+def blk_numeric():
+    f = Signal(sfixba(0.5, 4, -4))
+    s = Signal(sintba(-3, 4))
+    u = Signal(uintba(5, 4))
+
+    @instance
+    def stim():
+        yield delay(10)
+        f.next = sfixba(-1.25, 4, -4)
+        s.next = sintba(6, 4)
+        u.next = uintba(12, 4)
+        yield delay(10)
+        raise StopSimulation
+    return stim
+
+
+def test_trace_numeric_bits(vcd_dir, monkeypatch):
+    # a numeric signal is dumped as its bits, the fraction of an sfixba
+    # included: 0.5 at (4, -4) is 0000.1000, -1.25 is 1110.1100
+    for attr in ("directory", "name", "filename"):
+        monkeypatch.setattr(traceSignals, attr, None)
+    t = blk_numeric()
+    t.config_sim(trace=True)
+    t.run_sim()
+    t.quit_sim()
+    with open("blk_numeric.vcd") as f:
+        text = f.read()
+    codes = {}
+    for line in text.splitlines():
+        if line.startswith("$var"):
+            _, _, width, code, name, _ = line.split()
+            codes[code] = (name, int(width))
+    assert sorted(codes.values()) == [("f", 8), ("s", 4), ("u", 4)]
+    changes = {}
+    for line in text.splitlines():
+        if line.startswith("b"):
+            bits, code = line[1:].split()
+            changes.setdefault(codes[code][0], []).append(bits)
+    assert changes == {"f": ["00001000", "11101100"],
+                       "s": ["1101", "0110"],
+                       "u": ["0101", "1100"]}

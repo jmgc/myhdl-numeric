@@ -185,6 +185,10 @@ place.
   numeric value. Before, the value was cut to 32 bits (Verilog) or the
   simulation stopped on a bound check (VHDL).
 
+* VCD traces of an sfixba hold its bits. The value was dumped as its
+  integer part, so sfixba(0.5, 4, -4) showed as 00000000 instead of
+  0000.1000 and -1.25 as 11111111 instead of 1110.1100.
+
 * A float assigned to an sfixba converts as Python rounds it. VHDL's
   to_sfixed of a real rounds through 3 guard bits of the magnitude: -50.52
   steps became the tie -50.5 and then -50, not -51, and truncation went
