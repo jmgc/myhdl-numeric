@@ -1,19 +1,15 @@
-all:  vlog vcom 
+# Run the tests of this directory: make, or make <simulator>.
+# Extra pytest arguments: make ARGS=-x
+PYTEST ?= python -m pytest -q -p no:cacheprovider
+ARGS ?=
+SIMS = ghdl nvc vcom iverilog vlog cver
 
-ghdl:
-	py.test --sim ghdl
+.PHONY: all $(SIMS) clean gitclean
 
-vlog:
-	py.test --sim vlog
+all: ghdl iverilog
 
-vcom:
-	py.test --sim vcom
-
-iverilog:
-	py.test --sim iverilog
-
-cver:
-	py.test --sim cver
+$(SIMS):
+	$(PYTEST) --sim $@ $(ARGS)
 
 clean:
 	- rm *.o *.out *.v *.vhd *.pyc *~ *.vcd* *.log *_ghdl

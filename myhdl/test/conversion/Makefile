@@ -1,19 +1,13 @@
-.PHONY: all general toVerilog2 toVHDL toVerilog
+# Run every conversion test directory with the simulators it supports.
+# Extra pytest arguments: make ARGS=-x
+DIRS = general numeric toVHDL toVerilog toVerilog2
 
-all: general toVerilog2 toVHDL toVerilog
+.PHONY: all $(DIRS) gitclean
 
-general:
-	cd general; py.test --sim ghdl; py.test --sim iverilog 
+all: $(DIRS)
 
-toVerilog2:
-	cd toVerilog2; py.test --sim iverilog 
-
-toVHDL:
-	cd toVHDL; py.test --sim ghdl 
-
-toVerilog: 
-	cd toVerilog; py.test --sim iverilog 
+$(DIRS):
+	$(MAKE) -C $@
 
 gitclean:
-	git clean -dfx    
-    
+	git clean -dfx

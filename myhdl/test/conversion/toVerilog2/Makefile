@@ -1,13 +1,15 @@
-all: vlog  
+# Run the tests of this directory: make, or make <simulator>.
+# Extra pytest arguments: make ARGS=-x
+PYTEST ?= python -m pytest -q -p no:cacheprovider
+ARGS ?=
+SIMS = iverilog vlog cver
 
-vlog:
-	py.test --sim vlog
+.PHONY: all $(SIMS) clean
 
-iverilog:
-	py.test --sim iverilog
+all: iverilog
 
-cver:
-	py.test --sim cver
+$(SIMS):
+	$(PYTEST) --sim $@ $(ARGS)
 
 clean:
 	- rm *.o *.out *.v *.vhd *.pyc *~ *.vcd* *.log
