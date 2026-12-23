@@ -54,6 +54,12 @@ package pck_myhdl_%(version)s is
 
     function stdl (arg: integer) return std_logic;
 
+    function stdl (arg: std_logic_vector) return std_logic;
+
+    function stdl (arg: unsigned) return std_logic;
+
+    function stdl (arg: signed) return std_logic;
+
     function to_unsigned (arg: boolean; size: natural) return unsigned;
 
     function to_signed (arg: boolean; size: natural) return signed;
@@ -73,6 +79,10 @@ package pck_myhdl_%(version)s is
     function bool (arg: signed) return boolean;
 
     function bool (arg: integer) return boolean;
+
+    function bool (arg: std_logic_vector) return boolean;
+
+    function "abs" (arg: unsigned) return unsigned;
 
     function "-" (arg: unsigned) return signed;
 
@@ -257,6 +267,22 @@ package body pck_myhdl_%(version)s is
         end if;
     end function stdl;
 
+    -- a one-bit vector as a bit, as a bool signal takes it
+    function stdl (arg: std_logic_vector) return std_logic is
+    begin
+        return arg(arg'low);
+    end function stdl;
+
+    function stdl (arg: unsigned) return std_logic is
+    begin
+        return arg(arg'low);
+    end function stdl;
+
+    function stdl (arg: signed) return std_logic is
+    begin
+        return arg(arg'low);
+    end function stdl;
+
 
     function to_unsigned (arg: boolean; size: natural) return unsigned is
         variable res: unsigned(size-1 downto 0);
@@ -331,6 +357,17 @@ package body pck_myhdl_%(version)s is
     begin
         return arg /= 0;
     end function bool;
+
+    function bool (arg: std_logic_vector) return boolean is
+    begin
+        return unsigned(arg) /= 0;
+    end function bool;
+
+    -- abs of a uintba is the value, as in simulation
+    function "abs" (arg: unsigned) return unsigned is
+    begin
+        return arg;
+    end function "abs";
 
     function "-" (arg: unsigned) return signed is
     begin
@@ -418,7 +455,7 @@ package body pck_myhdl_%(version)s is
     end function c_l2u;
 
     function c_l2s (arg: std_logic; size: natural) return signed is
-        constant r_high: integer := maximum(size - 1, 1);
+        constant r_high: integer := maximum(size - 1, 0);
         variable result: signed(r_high downto 0);
     begin
         result := (others => '0');

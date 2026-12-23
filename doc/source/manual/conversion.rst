@@ -522,6 +522,23 @@ propagated. With docstrings, you have an elegant way to specify which
 comments should be propagated and which not.
 
 
+Names in VHDL
+-------------
+
+VHDL does not tell upper from lower case, has reserved words, and gives
+entities, instances, signals and the support package's functions one name
+space. The convertor keeps the Python names where it can:
+
+* A signal, memory or constant whose name differs from another one's in
+  the same entity only in case gets a suffix (``A`` and ``a`` become ``A``
+  and ``a_renamed0``).
+* Generated entity names (the block function's name, then ``_1``,
+  ``_2``...) and instance labels (``U_<name>``) skip the names of signals,
+  ports and constants, and the names of the support package's functions:
+  a block called ``swap`` becomes entity ``swap_1``.
+* A port, signal or variable named after a VHDL reserved word (``buffer``,
+  ``out``, ``signal``...) raises :exc:`ToVHDLError`: rename it.
+
 
 .. _conv-listofsigs:
 

@@ -150,6 +150,23 @@ place.
   (uintba(15, 4) * sintba(-1, 4) was 241). Bitwise operators too, in
   simulation and in VHDL.
 
+* abs() of a uintba, sintba or sfixba converts (VHDL dropped the abs or
+  crashed, Verilog raised); sintba and uintba get the abs() method sfixba
+  has. A numeric method call among print's arguments, or nested in
+  another call, converts.
+
+* A one-bit vector assigned to a bool, or tested with if, converts in
+  VHDL (stdl and bool of vectors; (x xor y)(0) was a syntax error), and a
+  bool assigned to a one-bit vector in Verilog. A bool assigned to a
+  one-bit sintba gives one bit in VHDL (c_l2s gave two).
+
+* toVHDL keeps names apart as VHDL needs: signals, memories and constants
+  that differ only in case get a suffix; generated entity names and
+  instance labels skip signal, port and constant names and the support
+  package's functions (a block called swap hid swap()). A port named after
+  a reserved word raises ToVHDLError, as a signal already did. A leftover
+  debug print is gone.
+
 * Arithmetic and ordering of raw bits (a bitarray) with an sfixba raise
   TypeError, as with uintba and sintba: read the bits as sfixba(bits, fmt)
   first. Bitwise operators with raw bits are unchanged.

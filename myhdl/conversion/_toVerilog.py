@@ -56,7 +56,8 @@ from ..conversion._analyze import (_analyzeSigs, _analyzeGens, _analyzeTopFunc,
 from ..conversion._verilogNumeric import (NumericFunctions, Dynamic,
                                           DynamicBranch, is_numeric,
                                           proto_of, raw_literal, raw_value,
-                                          magnitude, format_layouts)
+                                          magnitude, format_layouts,
+                                          SymBool, ite)
 from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
 from ..numeric._sfixba import sfixba, fixmath
 from ..numeric._uintba import uintba
@@ -876,7 +877,10 @@ def _num_int(value):
 
 
 def _num_cast(value, fmt):
-    """The conversion of a value to the type of fmt: type(fmt)(value, fmt)."""
+    """The conversion of a value to the type of fmt: type(fmt)(value, fmt).
+    A bool is the bit it stands for, as the constructors read it."""
+    if isinstance(value, SymBool):
+        value = ite(value, 1, 0)
     return type(fmt)(value, fmt)
 
 

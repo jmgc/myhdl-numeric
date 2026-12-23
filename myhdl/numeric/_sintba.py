@@ -65,6 +65,10 @@ class sintba(bitarray):
         result._wrap()
         return result
 
+    def abs(self):
+        """ abs(self), as a method, as for sfixba """
+        return self.__abs__()
+
     def __neg__(self):
         result = type(self)(0, self)
         result._val = -self._val

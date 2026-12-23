@@ -33,6 +33,8 @@ numeric_functions_dict = {bitarray.resize: 'resize',
                           sfixba.scalb: 'scalb',
                           sfixba.floor: 'floor',
                           sfixba.abs: 'abs',
+                          # uintba inherits it: abs of the package
+                          sintba.abs: 'abs',
                           sfixba.resize: 'my_resize',
                           }
 

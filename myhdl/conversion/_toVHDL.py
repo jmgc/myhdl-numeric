@@ -262,6 +262,16 @@ def make_correct_identifier(name: str, suffix: str) -> str:
     return new_name
 
 
+def _renameSignal(sig, name):
+    sig._name = name
+
+
+def _renameMem(mem, name):
+    mem.name = name
+    for idx, s in enumerate(mem.mem):
+        s._name = "%s(%d)" % (name, idx)
+
+
 def _isIntbv(obj):
     """Whether obj is an intbv (or modbv), or a signal of one."""
     if isinstance(obj, _Signal):
@@ -513,6 +523,21 @@ class _GenerateHierarchy:
                 if n in mems_dict:
                     mems_dict.pop(n)
 
+            # VHDL ignores case: a signal or memory whose name differs from
+            # a port's or an earlier one's only in case gets a suffix
+            taken = [n for n in intf.argnames]
+            for names_dict, rename in ((sigs_dict, _renameSignal),
+                                       (mems_dict, _renameMem)):
+                for n in list(names_dict):
+                    obj = names_dict[n]
+                    if n.lower() in (t.lower() for t in taken):
+                        new = _suffixer(n, taken)
+                        names_dict.pop(n)
+                        rename(obj, new)
+                        names_dict[new] = obj
+                        n = new
+                    taken.append(n)
+
             vhd_signals_dict = dict((s.name, s) for s in vhd_ports_convert)
 
             for s in sigs_dict.values():
@@ -545,7 +570,7 @@ class _GenerateHierarchy:
                 else:
                     value = _Constant(name, const)
                 vhd_obj = inferVhdlObj(const)
-                name = name.upper()
+                name = _suffixer(name.upper(), taken + list(vhd_consts_dict))
                 value.name = name
                 vhd_consts_dict[name] = vhd_constant(name,
                                                      value,
@@ -561,7 +586,8 @@ class _GenerateHierarchy:
                     if vhd_obj.type is None:
                         raise ToVHDLError(_error.InconsistentType, name)
                     rom.orig_name = name
-                    name = name.upper()
+                    name = _suffixer(name.upper(),
+                                     taken + list(vhd_consts_dict))
                     rom.name = name
                     vhd_consts_dict[name] = vhd_constant(name,
                                                          rom,
@@ -668,7 +694,6 @@ class _GenerateHierarchy:
                                 array_name = element.name
                                 used_names = architecture.sigs_list + \
                                              list(architecture.const_dict.keys())
-                                print(used_names)
                                 array_name = _suffixer(array_name, used_names)
                                 array_signal = vhd_signal(array_name, element.signal,
                                                           element.vhd_type, entity, architecture)
@@ -1680,6 +1705,11 @@ class _ToVHDLConvertor:
         # is chosen after the text is known (the text uses _ENTITY_NAME).
         text_names = dict()
         used_names = set()
+        # a generated entity name is declared as a component in its
+        # parent: it must not take a declared name nor hide a function
+        declared_names = {n.upper() for n in _library_names}
+        for entity, _ in hierarchy.entities_list:
+            declared_names |= _declaredNames(entity)
         self.instance_entity.clear()
         # names set with vhdl_entity_name: generated names avoid them
         custom_names = {_customEntityName(p_entity).upper()
@@ -1736,6 +1766,11 @@ class _ToVHDLConvertor:
             # Write to a memory buffer to ensure the constants are properly
             # managed
             _convertGens(entity.architecture, gfile)
+            # after the processes, whose errors come first
+            for port_name in entity.ports_dict:
+                if not check_correct_identifier(port_name):
+                    raise ToVHDLError(_error.ReservedWord,
+                                      "port %s.%s" % (entity.name, port_name))
             signature = _EntitySignature.fromEntityFrame(entity, p_entity.frame)
             entity.signature = signature
             entity.generics = _entityGenerics(
@@ -1784,7 +1819,9 @@ class _ToVHDLConvertor:
                 entity_name = signature.name
                 suffix = 0
                 while (entity_name.upper() in used_names or
-                       entity_name.upper() in custom_names):
+                       entity_name.upper() in custom_names or
+                       (entity.level > 1 and
+                        entity_name.upper() in declared_names)):
                     suffix += 1
                     entity_name = "%s_%d" % (signature.name, suffix)
             used_names.add(entity_name.upper())
@@ -2457,6 +2494,16 @@ def _openOutputSignals(entity):
     return result
 
 
+def _declaredNames(entity):
+    """ The names an architecture declares, upper-cased (VHDL ignores
+    case): its ports, signals and constants. A label or an entity name
+    the convertor makes must not take one. """
+    arch = entity.architecture
+    names = set(entity.ports_dict) | set(arch.sigs_dict) | \
+        set(arch.const_dict)
+    return {n.upper() for n in names}
+
+
 def _unitLabel(unit_name, component, used):
     """ The label of a unit: U_<name>, or the vhdl_instance label of an
     existing entity (with a suffix when the parent has it twice). """
@@ -2502,7 +2549,12 @@ def _writeExternalUnit(f, label, component):
 
 def _writeCompUnits(f, entity):
     first = False
-    used_labels = set()
+    used_labels = _declaredNames(entity) | \
+        {p.generator.name.upper()
+         for p in entity.architecture.process_list} | \
+        {c.entity.vhdl_name.upper()
+         for c in entity.architecture.components.values()
+         if getattr(c.entity, 'vhdl_name', None)}
     for unit_name in entity.architecture.components:
         component = entity.architecture.components[unit_name]
         entity_name = component.entity.vhdl_name
@@ -2697,7 +2749,8 @@ def _processLabel(name):
 
 
 def _convertGens(architecture, vfile):
-    python_names = set()
+    # a label must not take a declared name
+    python_names = _declaredNames(architecture.entity)
     for process in architecture.process_list:
         generator = process.generator
         # user-defined code has no generator name: its function name orders it
@@ -3041,10 +3094,7 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
                 pre, suf = "bool(", ")"
         elif isinstance(vhd, vhd_std_logic):
             if not isinstance(ori, vhd_std_logic):
-                if isinstance(ori, vhd_unsigned):
-                    pre, suf = "", "(0)"
-                else:
-                    pre, suf = "stdl(", ")"
+                pre, suf = "stdl(", ")"
         elif isinstance(vhd, vhd_string):
             if isinstance(ori, vhd_enum):
                 pre, suf = "%s'image(" % ori._type._name, ")"

@@ -134,6 +134,13 @@ Other changes
     ``uintba(5, 8)`` and ``5`` are one key in a set);
   - an ``sfixba`` from a string whose point is not at *low* warns, instead
     of raising :exc:`AttributeError`.
+  - :func:`abs` of a numeric value converts, in VHDL and Verilog, and
+    ``sintba``/``uintba`` have the ``abs()`` method of ``sfixba``;
+  - a one-bit vector converts as a bool and back, in VHDL and Verilog;
+  - VHDL names: signals and constants that differ only in case, and
+    generated entity names and instance labels that met a signal's or a
+    package function's name, no longer clash (see the conversion manual);
+    a port named after a reserved word raises :exc:`ToVHDLError`;
   - a ``uintba`` with a ``sintba`` gives a ``sintba`` in either operand
     order, the ``uintba`` read as ``sintba(u)``; ``u * s`` gave a
     ``uintba`` before;

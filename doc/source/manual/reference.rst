@@ -613,7 +613,8 @@ introduction.
 
    A signed (two's complement) integer of *high* bits. Same interface as
    ``uintba``; :meth:`~uintba.resize` sign-extends, and negation and
-   :func:`abs` keep the width. ``sintba(u)`` of a ``uintba`` *u* keeps its
+   :func:`abs` keep the width (``x.abs()`` is the same as ``abs(x)``; of a
+   ``uintba``, it is the value). ``sintba(u)`` of a ``uintba`` *u* keeps its
    value, one bit wider. ``.signed()`` returns the bits as raw bits, and
    ``.unsigned()`` the bits with a leading ``0``; :func:`to_signed` returns
    a copy, and :func:`to_unsigned` the bits read as a ``uintba``.

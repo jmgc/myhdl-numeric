@@ -1010,9 +1010,13 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
             if sizes is not None:
                 set_current_width(node.obj, sizes)
         elif f in numeric_functions_dict:
-            # Add the object as the first argument.
-            node.obj = self.getVal(node)
-            node.args.insert(0, node.func.value)
+            # Add the object as the first argument, once: a call among
+            # print's arguments, or nested in another call, is visited
+            # again
+            if not hasattr(node, 'selfObj'):
+                node.selfObj = self.getVal(node)
+                node.args.insert(0, node.func.value)
+            node.obj = node.selfObj
         elif f is concat:
             node.obj = self.getVal(node)
         elif f is len:
@@ -1048,6 +1052,15 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                 len(node.args) != 1:
             self.raiseError(node, _error.NotSupported,
                             "%s() takes one argument" % f.__name__)
+        elif f is abs and len(node.args) == 1 and not node.keywords and \
+                _isNumeric(_valueOf(self.getVal(node.args[0]))):
+            # abs() of a numeric value: its abs() method
+            arg = node.args[0]
+            node.func = ast.copy_location(
+                ast.Attribute(value=arg, attr='abs', ctx=ast.Load()), node)
+            node.args = []
+            self.visit_Call(node)
+            return
         elif f in to_unsigned_methods and \
                 isinstance(_valueOf(self.getVal(node.args[0])), sfixba):
             # an sfixba: its absolute value, x.abs()
