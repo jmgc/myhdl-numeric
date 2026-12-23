@@ -44,7 +44,8 @@ from .._always_comb import _AlwaysComb
 from .._always_seq import _AlwaysSeq
 from .._always import _Always
 from ..conversion._misc import _error, _access, _kind, \
-    _ConversionMixin, _Label, _genUniqueSuffix, _get_argnames
+    _ConversionMixin, _Label, _genUniqueSuffix, _get_argnames, _isStr, \
+    _isNameConstant
 from .._extractHierarchy import _isMem, _getMemInfo, _UserCode
 from .._Signal import _Signal, _WaiterList
 from .._hdlclass import HdlClass
@@ -439,8 +440,8 @@ class _FirstPassVisitor(ast.NodeVisitor, _ConversionMixin):
         # put official docstrings aside for separate processing
         node.doc = None
         if node.body and isinstance(node.body[0], ast.Expr) and \
-                isinstance(node.body[0].value, ast.Str):
-            node.doc = node.body[0].value.s
+                _isStr(node.body[0].value):
+            node.doc = node.body[0].value.value
             node.body = node.body[1:]
         self.visitList(node.body)
 
@@ -1474,12 +1475,12 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         a = []
         for n in node.args:
             if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod) and \
-                    isinstance(n.left, ast.Str):
+                    _isStr(n.left):
                 if isinstance(n.right, ast.Tuple):
                     a.extend(n.right.elts)
                 else:
                     a.append(n.right)
-                s = n.left.s
+                s = n.left.value
                 while s:
                     if not s:
                         break
@@ -1683,7 +1684,7 @@ class _AnalyzeAlwaysCombVisitor(_AnalyzeBlockVisitor):
             self.visit(n)
         self.tree.kind = _kind.SIMPLE_ALWAYS_COMB
         for n in node.body:
-            if isinstance(n, ast.Expr) and isinstance(n.value, ast.Str):
+            if isinstance(n, ast.Expr) and _isStr(n.value):
                 continue  # skip doc strings
             if isinstance(n, ast.Assign) and \
                     isinstance(n.targets[0], ast.Attribute) and \
@@ -1790,7 +1791,7 @@ class _AnalyzeFuncVisitor(_AnalyzeVisitor):
             obj = None
         elif isinstance(node.value, ast.Name) and node.value.id == 'None':
             obj = None
-        elif isinstance(node.value, ast.NameConstant):
+        elif _isNameConstant(node.value):
             obj = node.value.value
         elif node.value.obj is not None:
             obj = node.value.obj

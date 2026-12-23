@@ -3,9 +3,9 @@ Release 1.0.0 21-Dec-2026
 
 First stable release of MyHDL-numeric: the numeric types (uintba, sintba,
 sfixba, bitarray) in simulation and in VHDL and Verilog conversion, multiple
-VHDL entities, and the upstream @block API. Python 3.10 to 3.13 (Python 3.14
-removed ast.Str and ast.Num, which the converters still use: verify and
-some conversions fail there). Overview: doc/source/whatsnew/1.0.rst.
+VHDL entities, and the upstream @block API. Python 3.10 to 3.13 (the
+test suite has not been run on Python 3.14). Overview:
+doc/source/whatsnew/1.0.rst.
 
 The version has one source, myhdl/_version.py. The VHDL support package is
 pck_myhdl_100.
@@ -184,6 +184,11 @@ place.
   print gives the decimal number (VHDL t_dstring), as does %d of a wide
   numeric value. Before, the value was cut to 32 bits (Verilog) or the
   simulation stopped on a bound check (VHDL).
+
+* The converters read constants as ast.Constant only. Python 3.14 removed
+  ast.Str, ast.Num and ast.NameConstant and their .s and .n attributes,
+  so conversion stopped there with AttributeError, and Python 3.12 and
+  3.13 printed a DeprecationWarning for each use.
 
 Release 0.9.0 11-Jul-2015 
 -------------------------

@@ -74,7 +74,7 @@ from ..conversion._analyze import _analyzeSigs, _analyzeMems, \
     _analyzeGens, _analyzeTopFunc, _Ram, _Rom, _valueOf, _PyInt, \
     _signedBits
 from ..conversion._misc import _error, _kind, _context, \
-    _ConversionMixin, _Label, _genUniqueSuffix, _isConstant
+    _ConversionMixin, _Label, _genUniqueSuffix, _isConstant, _isStr, _isNum
 from ..conversion._toVHDLPackage import _package
 from ..numeric._bitarray import bitarray, _isNumeric, _isNumericType
 from ..numeric._conversion import numeric_types, numeric_functions_dict, \
@@ -3277,10 +3277,10 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             self.wideConst(node)
             return
         if isinstance(node.op, ast.USub) and \
-                isinstance(node.operand, ast.Num):
-            n = node.operand.n
+                _isNum(node.operand):
+            n = node.operand.value
             newnode = copy(node.operand)
-            newnode.n = -n
+            newnode.value = -n
             newnode.vhd = node.vhd
             newnode.vhdOri = node.vhdOri
             self.visit(newnode)
@@ -3519,12 +3519,12 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             return
         elif f is ord:
             opening, closing = '', ''
-            if isinstance(node.args[0], ast.Str):
-                if len(node.args[0].s) > 1:
+            if _isStr(node.args[0]):
+                if len(node.args[0].value) > 1:
                     self.raiseError(node, _error.UnsupportedType,
                                     "Strings with length > 1")
                 else:
-                    node.args[0].s = ord(node.args[0].s)
+                    node.args[0].value = ord(node.args[0].value)
         elif f is int and getattr(node, 'wideInt', False):
             # wider than an integer: a signed vector of the value's width
             opening, closing = '', ''
@@ -3538,13 +3538,13 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
             opening, closing = '', ''
             pre, suf = self.inferCast(node, node.vhd, node.vhdOri)
             # convert number argument to integer
-            if isinstance(node.args[0], ast.Num):
-                node.args[0].n = int(node.args[0].n)
+            if _isNum(node.args[0]):
+                node.args[0].value = int(node.args[0].value)
         elif f is float:
             opening, closing = '', ''
             # convert number argument to integer
-            if isinstance(node.args[0], ast.Num):
-                node.args[0].n = float(node.args[0].n)
+            if _isNum(node.args[0]):
+                node.args[0].value = float(node.args[0].value)
         elif inspect.isclass(f) and issubclass(f, (intbv, bitarray)):
             pre, post = "", ""
             arg = node.args[0]
@@ -3785,12 +3785,12 @@ class _ConvertVisitor(ast.NodeVisitor, _ConversionMixin):
     def visit_Expr(self, node):
         expr = node.value
         # docstrings on unofficial places
-        if isinstance(expr, ast.Str):
-            doc = _makeDoc(expr.s, self.ind)
+        if _isStr(expr):
+            doc = _makeDoc(expr.value, self.ind)
             self.write(doc)
             return
         # skip extra semicolons
-        if isinstance(expr, ast.Num):
+        if _isNum(expr):
             return
         self.visit(expr)
         # ugly hack to detect an orphan "task" call
@@ -6160,7 +6160,7 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         if f is concat:
             s = 0
             for a in node.args:
-                if isinstance(a, ast.Str):
+                if _isStr(a):
                     a.vhd = vhd_unsigned(a.vhd.size)
                 elif isinstance(a.vhd, vhd_signed):
                     a.vhd = vhd_unsigned(a.vhd.size)
@@ -6559,7 +6559,7 @@ class _AnnotateTypesVisitor(ast.NodeVisitor, _ConversionMixin):
         elif isinstance(node.op, (ast.BitAnd, ast.BitOr, ast.BitXor)):
             self.inferBitOpType(node)
             # format string
-        elif isinstance(node.op, ast.Mod) and isinstance(node.left, ast.Str):
+        elif isinstance(node.op, ast.Mod) and _isStr(node.left):
             pass
         else:
             self.inferBinOpType(node)

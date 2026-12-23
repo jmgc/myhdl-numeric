@@ -213,6 +213,23 @@ class _UniqueSuffixGenerator:
 _genUniqueSuffix = _UniqueSuffixGenerator()
 
 
+# Constants are ast.Constant nodes; Python 3.14 no longer has ast.Str,
+# ast.Num and ast.NameConstant, nor their attributes .s and .n
+def _isStr(node):
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def _isNum(node):
+    return isinstance(node, ast.Constant) and \
+        isinstance(node.value, (int, float, complex)) and \
+        not isinstance(node.value, bool)
+
+
+def _isNameConstant(node):
+    return isinstance(node, ast.Constant) and \
+        (node.value is None or isinstance(node.value, bool))
+
+
 # check if expression is constant
 def _isConstant(tree, symdict):
     v = _namesVisitor()
