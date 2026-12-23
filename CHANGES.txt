@@ -160,6 +160,11 @@ place.
   bool assigned to a one-bit vector in Verilog. A bool assigned to a
   one-bit sintba gives one bit in VHDL (c_l2s gave two).
 
+* toVHDL: int() of a signed value (sintba, sfixba, a signed intbv) is an
+  integer variable, even when the value is not negative at conversion
+  time (it was a natural, and the simulation stopped on a negative
+  value).
+
 * toVHDL keeps names apart as VHDL needs: signals, memories and constants
   that differ only in case get a suffix; generated entity names and
   instance labels skip signal, port and constant names and the support

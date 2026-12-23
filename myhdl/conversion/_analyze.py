@@ -1035,7 +1035,10 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
                 node.wideInt = True
             else:
                 try:
-                    if self.getVal(node) < 0:
+                    if self._signedSource(node.args[0]) or \
+                            self.getVal(node) < 0:
+                        # an int of a signed value can be negative later,
+                        # whatever its value now
                         node.obj = int(-1)
                     else:
                         node.obj = int(0)
@@ -1143,6 +1146,15 @@ class _AnalyzeVisitor(ast.NodeVisitor, _ConversionMixin):
         if argsAreInputs:
             for arg in node.args:
                 self.visit(arg)
+
+    def _signedSource(self, node):
+        """True when node holds a signed numeric value (sintba, sfixba) or
+        an intbv that can be negative."""
+        # node has been visited: its object gives the type
+        value = _valueOf(getattr(node, 'obj', None))
+        if _isIntbv(value):
+            return value.min is not None and value.min < 0
+        return _isNumeric(value) and bool(value.is_signed)
 
     def _refuseBitsNumberCompare(self, node, left, right):
         """A plain bitarray (raw bits, e.g. a concat result) compared with
